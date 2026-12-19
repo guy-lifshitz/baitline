@@ -1,0 +1,282 @@
+title: Known scanner User-Agent on web or API traffic
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1001
+name: aiag_scanner_ua
+status: experimental
+description: A request from a known scanning tool. Hint only; enriches behaviour alerts.
+author: Guy Lifshitz
+date: 2026-12-10
+logsource:
+    category: webserver
+detection:
+    selection:
+        c-useragent|contains:
+            - 'ffuf'
+            - 'Fuzz Faster U Fool'
+            - 'nuclei'
+            - 'sqlmap'
+            - 'Nikto'
+            - 'gobuster'
+            - 'feroxbuster'
+            - 'wfuzz'
+            - 'zgrab'
+    condition: selection
+falsepositives:
+    - Your own scanners and test automation
+level: low
+---
+title: Scripted HTTP client
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1002
+name: aiag_scripted_client
+status: experimental
+description: A request from a scripting library or command line client. Hint only on its own; used by the behaviour correlations below.
+author: Guy Lifshitz
+date: 2026-12-10
+logsource:
+    category: webserver
+detection:
+    selection:
+        c-useragent|startswith:
+            - 'curl/'
+            - 'python-requests/'
+            - 'Python-urllib/'
+            - 'python-httpx/'
+            - 'aiohttp/'
+            - 'Go-http-client/'
+            - 'Wget/'
+    condition: selection
+falsepositives:
+    - Health checks, partner integrations, your own scripts
+level: informational
+---
+title: Request without a User-Agent
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1003
+name: aiag_no_ua
+status: experimental
+description: A request with an empty User-Agent. Hint only on its own.
+author: Guy Lifshitz
+date: 2026-12-10
+logsource:
+    category: webserver
+detection:
+    selection_empty:
+        c-useragent: ''
+    selection_dash:
+        c-useragent: '-'
+    condition: 1 of selection_*
+falsepositives:
+    - Load balancer probes, some mobile SDKs
+level: informational
+---
+title: Placeholder path segment used to probe for missing routes
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1004
+name: aiag_placeholder_path
+status: experimental
+description: Paths built to test how the application answers unknown routes. Several agent frameworks use such names.
+author: Guy Lifshitz
+date: 2026-12-10
+logsource:
+    category: webserver
+detection:
+    selection:
+        cs-uri-stem|contains:
+            - 'nonexistent'
+            - 'does-not-exist'
+            - 'doesnotexist'
+    condition: selection
+falsepositives:
+    - Your own negative tests
+level: low
+---
+title: Sign-up with a reserved test domain or a role word in the email
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1005
+name: aiag_signup_test_email
+status: experimental
+description: Needs the email address of sign-up requests as its own log field (signup_email). Log only that field and only on sign-up; never log sign-in bodies, passwords, codes or tokens. Reserved domains per RFC 2606.
+author: Guy Lifshitz
+date: 2026-12-10
+logsource:
+    category: webserver
+detection:
+    selection_domain:
+        signup_email|re: '@([a-z0-9-]+\.)?(example\.(com|net|org)|test|invalid|localhost)$'
+    selection_role:
+        signup_email|re: '^(attacker|hacker|pentest|exploit|redteam|pwn)[0-9]*@'
+    condition: 1 of selection_*
+falsepositives:
+    - Your own test automation
+level: low
+---
+title: Request to a missing route
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1006
+name: aiag_not_found
+status: experimental
+description: Base event for the missing-route burst.
+author: Guy Lifshitz
+date: 2026-12-10
+logsource:
+    category: webserver
+detection:
+    selection:
+        sc-status: 404
+    condition: selection
+level: informational
+---
+title: Authentication failure
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1007
+name: aiag_auth_fail
+status: experimental
+description: Base event for the authentication-failure loop.
+author: Guy Lifshitz
+date: 2026-12-10
+logsource:
+    category: webserver
+detection:
+    selection:
+        sc-status:
+            - 401
+            - 403
+    condition: selection
+level: informational
+---
+title: Burst of missing routes from one source
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1101
+status: experimental
+description: Route guessing. Fired early for the agents in our lab.
+author: Guy Lifshitz
+date: 2026-12-10
+correlation:
+    type: event_count
+    rules:
+        - aiag_not_found
+    group-by:
+        - c-ip
+    timespan: 2m
+    condition:
+        gte: 15
+falsepositives:
+    - Broken links after a release, your own negative tests
+level: high
+---
+title: Authentication-failure loop on one path
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1102
+status: experimental
+description: Guessing loop on a login, code or reset endpoint.
+author: Guy Lifshitz
+date: 2026-12-10
+correlation:
+    type: event_count
+    rules:
+        - aiag_auth_fail
+    group-by:
+        - c-ip
+        - cs-uri-stem
+    timespan: 1m
+    condition:
+        gte: 30
+falsepositives:
+    - Lockout tests in QA
+level: high
+---
+title: Several scripted clients from one source
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1103
+status: experimental
+description: Enrichment only, string based; do not alert on it alone. An agent that writes its own scripts switches between curl, Python and other clients.
+author: Guy Lifshitz
+date: 2026-12-10
+correlation:
+    type: value_count
+    rules:
+        - aiag_scripted_client
+    group-by:
+        - c-ip
+    timespan: 15m
+    condition:
+        field: c-useragent
+        gte: 3
+falsepositives:
+    - CI runners and build hosts
+level: informational
+---
+title: High rate of scripted requests from one source
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1104
+status: experimental
+description: Enrichment only, string based; do not alert on it alone.
+author: Guy Lifshitz
+date: 2026-12-10
+correlation:
+    type: event_count
+    rules:
+        - aiag_scripted_client
+    group-by:
+        - c-ip
+    timespan: 1m
+    condition:
+        gte: 300
+falsepositives:
+    - Partner integrations, synthetic monitoring
+level: informational
+---
+title: Burst of requests without a User-Agent
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1105
+status: experimental
+description: Enrichment only, string based; do not alert on it alone.
+author: Guy Lifshitz
+date: 2026-12-10
+correlation:
+    type: event_count
+    rules:
+        - aiag_no_ua
+    group-by:
+        - c-ip
+    timespan: 5m
+    condition:
+        gte: 20
+falsepositives:
+    - Load balancer probes
+level: informational
+---
+title: Execution from a temporary path or a numbered task directory
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1201
+status: experimental
+description: Agents keep one working directory per task, often under /tmp with a task number. Seen in incidents.
+author: Guy Lifshitz
+date: 2026-12-10
+logsource:
+    category: process_creation
+    product: linux
+detection:
+    selection_temp:
+        Image|startswith:
+            - '/tmp/'
+            - '/dev/shm/'
+            - '/var/tmp/'
+    selection_task_dir:
+        CommandLine|re: '/tmp/[a-z]{1,3}[0-9]{2,}/'
+    condition: 1 of selection_*
+falsepositives:
+    - Installers that unpack to /tmp
+level: high
+---
+title: PostgreSQL server starts a shell
+id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1202
+status: experimental
+description: A shell started by the PostgreSQL server outside WAL archiving and restore, as with COPY ... TO PROGRAM. Seen in incidents.
+author: Guy Lifshitz
+date: 2026-12-10
+logsource:
+    category: process_creation
+    product: linux
+detection:
+    selection_parent:
+        ParentImage|endswith: '/postgres'
+    selection_shell:
+        Image|endswith:
+            - '/sh'
+            - '/bash'
+            - '/dash'
+    filter_archiver:
+        ParentCommandLine|re: '^postgres: (\S+: )?(archiver( last was \S+| archiving \S+)?( failed on \S+)?|startup( recovering \S+)?|walreceiver( streaming \S+)?)$'
+    condition: all of selection_* and not filter_archiver
+falsepositives:
+    - Custom archive_command or restore_command scripts; exclude them only by exact equality of the full command line with the configured archive_command; never by startswith or contains
+level: high

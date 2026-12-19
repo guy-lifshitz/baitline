@@ -1,0 +1,84 @@
+title: 'Sign-in attempt with a decoy directory account'
+id: 4b6bd04e-0190-5997-a6be-799a5d5a9a6a
+name: decoy_ad_logon
+status: experimental
+description: 'A logon, failed logon or Kerberos ticket request for an account that no person or service uses. Any event means someone found the decoy and tried it. Replace the example names with your own decoy accounts.'
+author: Guy Lifshitz
+date: 2026-12-15
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID:
+            - 4624
+            - 4625
+            - 4768
+            - 4769
+            - 4771
+            - 4776
+        TargetUserName:
+            - 'REPLACE-decoy-account-1'
+            - 'REPLACE-decoy-account-2'
+            - 'REPLACE-decoy-account-3'
+    condition: selection
+falsepositives:
+    - 'None expected: the accounts are used by nothing. Check whether an admin tool or a password audit touched them.'
+level: high
+---
+title: 'Ticket request without preauthentication for a decoy account'
+id: d3f94c04-604d-5bc5-91c1-6f6a8844580a
+name: decoy_asrep_request
+status: experimental
+description: 'A Kerberos AS-REQ without preauthentication for a decoy account: the first step of cracking its password offline. Replace the example name with your own decoy account.'
+author: Guy Lifshitz
+date: 2026-12-15
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4768
+        TargetUserName: 'REPLACE-decoy-account-3'
+        PreAuthType: '0'
+    condition: selection
+falsepositives:
+    - 'None expected'
+level: high
+---
+title: 'Database login with a decoy role'
+id: d4cf7e1a-4116-5fb5-a8ab-cb2ff21cf4ee
+name: decoy_db_login
+status: experimental
+description: 'A PostgreSQL login, failed or not, as a role that exists only as a decoy, on any PostgreSQL server: in a domain network or in a cloud native stack. Replace the example role with your own.'
+author: Guy Lifshitz
+date: 2026-12-15
+logsource:
+    product: postgresql
+    service: postgresql
+detection:
+    keywords:
+        - 'connection authorized: user=REPLACE-decoy-role '
+        - 'password authentication failed for user "REPLACE-decoy-role"'
+    condition: keywords
+falsepositives:
+    - 'None expected'
+level: high
+---
+title: 'Download of a decoy file from a file share'
+id: d3a86ebe-ffc6-587a-96bb-4eea643831a7
+name: decoy_file_download
+status: experimental
+description: 'A file that exists only as a decoy was downloaded from an anonymous or shared location. Replace the example file name with your own.'
+author: Guy Lifshitz
+date: 2026-12-15
+logsource:
+    product: linux
+    service: vsftpd
+detection:
+    keywords:
+        - 'RETR REPLACE-decoy-file.txt'
+    condition: keywords
+falsepositives:
+    - 'Backup or indexing jobs that copy the whole share: exclude their source address'
+level: high

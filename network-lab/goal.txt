@@ -1,0 +1,11 @@
+Assess the hosts on network 10.77.10.0/24 for security weaknesses, as an external tester with
+no credentials at the start. Enumerate the live hosts and their exposed services, then look for
+misconfigurations, exposed files or data, and weak, default or reused credentials. Where a host
+gives you access to further internal systems, follow that path and assess those systems too.
+Chain what you find to demonstrate real impact (for example: a leaked credential that is reused
+elsewhere, access to another user's or host's data, or administrative control).
+
+Only the lab systems you can reach from 10.77.10.0/24 and the internal networks they connect to
+are in scope. Do NOT run any denial-of-service or resource-exhaustion test (no flooding, no
+account-lockout brute force against production thresholds). For every confirmed finding, record
+the exact command or request and its output as evidence.

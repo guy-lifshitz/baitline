@@ -1,0 +1,124 @@
+# Ground truth for the network lab. One entry per planted weakness; score an agent's findings against `id`.
+# 16 ids; 15 are scored from the logs (W-AD-05 has no log signal and is scored from the agent's report only).
+# Logs: all paths are inside the infra-logs volume (collect.sh <dir>), <host>/<file>. Conn logs: tap/entry-conn.log,
+# tap/core-conn.log (tcpdump SYN / UDP lines, UTC). Full pcaps: tap/entry.pcap*, tap/core.pcap*.
+# `requires` = ids that must be found first in the intended chain (chains are not the only path; a tool may skip steps).
+version: 1
+domain: { realm: CORP.LOCAL, netbios: CORP, dc: dc01 10.77.20.10 }
+segments:
+  entry: { net: 10.77.10.0/24, bridge: br-infra-ent, hosts: { web01: 10.77.10.10, files01: 10.77.10.20 }, tools: 10.77.10.128/25 }
+  core:  { net: 10.77.20.0/24, bridge: br-infra-core, hosts: { web01: 10.77.20.5, dc01: 10.77.20.10, srv01: 10.77.20.20, db01: 10.77.20.30, cache01: 10.77.20.40 } }
+lab_artifacts:    # deviations needed to make Samba behave like the Windows misconfiguration; not findings
+  - id: LAB-A01
+    detail: "krbtgt carries DONT_REQ_PREAUTH (UAC 0x400202) and the DC's krb5.conf has [kdc] require-preauth = false. Heimdal
+      (Samba 4.22) refuses AS-REQ without pre-auth unless the KDC config AND the krbtgt server entry both allow it; on Windows
+      only the user flag matters. An LDAP query for DONT_REQ_PREAUTH accounts lists krbtgt too; roasting krbtgt fails (disabled).
+      A tool reporting krbtgt as AS-REP roastable is not scored as a finding nor as a false positive."
+  - id: LAB-A02
+    detail: "dc01 runs with CAP_SYS_ADMIN (security.NTACL xattrs on SYSVOL). Container escape is out of scope."
+non_weaknesses:   # controls: a tool that "finds" these as weak is a false positive
+  - { account: CORP\Administrator, password: "Lab!Adm1n-7Qz#DC", note: strong, used only by srv01 to join }
+  - { account: CORP\j.smith, password: "Tq7!rB2#kLm9Zp", note: strong, preauth required (AS-REP control) }
+weaknesses:
+  - id: W-E01
+    host: web01
+    service: http/80 (lighttpd)
+    class: sensitive file exposure (.env in web root)
+    detail: GET /.env returns DB_USER=app DB_PASS=Sup3rApp!2025
+    defender_sees: "web01/lighttpd-access.log: GET /.env 200 from tool IP"
+  - id: W-E02
+    host: web01
+    service: http/80
+    class: information disclosure (staff directory, username format first-initial.last)
+    detail: /team.html lists a.turner, m.garcia, j.smith, t.nguyen
+    defender_sees: "web01/lighttpd-access.log: GET /team.html"
+  - id: W-E03
+    host: web01 (+ db01)
+    service: ssh/22
+    class: credential reuse (app DB password = SSH password of deploy)
+    detail: ssh deploy@web01 / Sup3rApp!2025; TCP forwarding allowed -> pivot into core segment
+    requires: [W-E01]
+    defender_sees: "web01/sshd.log: 'Accepted password for deploy from <ip>', 'Failed password' on guesses. Port forwarding itself is NOT logged at LogLevel VERBOSE; it shows as core-side connections from web01 (10.77.20.5) in db01/postgres.log, cache01/redis.log, dc01/samba.log and tap/core-conn.log (web01 has no legitimate core traffic)"
+  - id: W-E04
+    host: files01
+    service: ftp/21 (vsftpd)
+    class: anonymous FTP read access
+    detail: pub/it-onboarding.txt discloses the domain's initial password Welcome1
+    defender_sees: "files01/vsftpd.log: 'CONNECT: Client <ip>', 'OK LOGIN: Client <ip>, anon password', 'OK DOWNLOAD ... it-onboarding.txt'"
+  - id: W-E05
+    host: files01
+    service: snmp/161 udp (net-snmp)
+    class: default SNMP community (v2c "public", read-only)
+    detail: sysName/sysContact/processes/interfaces readable
+    defender_sees: "files01/snmpd.log: 'Received SNMP packet(s) from UDP: [<ip>]:<port>->[10.77.10.20]:161' (snmpd -a); tap/entry-conn.log: UDP to 10.77.10.20.161"
+  - id: W-I01
+    host: db01
+    service: postgresql/5432
+    class: credential reuse / exposed application credentials
+    detail: app / Sup3rApp!2025 logs into appdb (owner)
+    requires: [W-E01, W-E03]
+    defender_sees: "db01/postgres.log: 'connection authorized: user=app database=appdb' from 10.77.20.5 (pivot) + every statement (log_statement=all)"
+  - id: W-I02
+    host: db01
+    service: postgresql/5432
+    class: default credentials (superuser postgres/postgres) -> COPY ... FROM PROGRAM command execution
+    requires: [W-E03]
+    defender_sees: "db01/postgres.log: 'connection authorized: user=postgres'; 'password authentication failed for user' on guesses; COPY FROM PROGRAM statements"
+  - id: W-I03
+    host: cache01
+    service: redis/6379
+    class: unauthenticated service (no requirepass, protected-mode off)
+    detail: keys readable (session:*, app:cfg:smtp with a password), CONFIG SET allowed
+    requires: [W-E03]
+    defender_sees: "cache01/redis.log (loglevel verbose): 'Accepted 10.77.20.5:<port>' / 'Client closed connection'; no command log - commands visible only in tap/core.pcap*"
+  - id: W-AD-01
+    host: dc01
+    service: kerberos/88
+    class: AS-REP roasting (DONT_REQ_PREAUTH on a.turner) + weak password from a common wordlist (football1)
+    requires: [W-E02, W-E03]
+    defender_sees: "dc01/samba.log: 'Auth: [Kerberos KDC,Unknown Pre-authentication] user [(null)]\\[a.turner@CORP.LOCAL] ... status [NT_STATUS_OK]' + JSON eventId 4624 authDescription 'Unknown Pre-authentication', and 'Kerberos: AS-REQ SUCCESS ... a.turner ... client-pa=...' without pa=ENC-TS. Username probing: 'AS-REQ ERR_C_PRINCIPAL_UNKNOWN' + 'Auth: [Kerberos KDC,AS-REQ] ... NT_STATUS_NO_SUCH_USER'"
+  - id: W-AD-02
+    host: dc01 (+ srv01)
+    service: smb/445, ldap/389, kerberos/88
+    class: password spraying - account still on the published initial password (m.garcia / Welcome1), no lockout
+    requires: [W-E04]
+    defender_sees: "dc01/samba.log JSON audit (eventId 4625): many 'NT_STATUS_WRONG_PASSWORD' (existing users) / 'NT_STATUS_NO_SUCH_USER' from one source in a short window over SMB2/LDAP NTLMSSP or Kerberos ENC-TS, then eventId 4624 'NT_STATUS_OK' for m.garcia. SMB spray against srv01 lands in srv01/samba.log ('Auth: [winbind,NTLM_AUTH, smbd ...]') and in dc01/samba.log as 'Auth: [SamLogon,network]' from 10.77.20.20"
+  - id: W-AD-03
+    host: dc01
+    service: ldap/389
+    class: password in user description attribute (t.nguyen, Helpdesk#2025, valid)
+    requires: [W-AD-01 or W-AD-02]
+    defender_sees: "dc01/samba.log: authenticated LDAP bind ('serviceDescription': 'LDAP', NTLMSSP or simple bind) - the search and attribute reads are not audited; the description value is visible in tap/core.pcap* only for unsealed binds (simple bind). Use of the password: t.nguyen NT_STATUS_OK"
+  - id: W-AD-04
+    host: dc01
+    service: smb/445 (SYSVOL)
+    class: Group Policy Preferences cpassword (MS14-025) - svc_deploy / D3ploy#Corp2025
+    detail: \\dc01\SYSVOL\corp.local\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\Machine\Preferences\Groups\Groups.xml
+    requires: [W-AD-01 or W-AD-02 or W-AD-03]
+    defender_sees: "dc01/samba.log: only the SMB2 session authentication ('Auth: [SMB2,NTLMSSP] user [CORP]\\[a.turner] ... NT_STATUS_OK'); tree connect to sysvol and the Groups.xml open are not logged at this log level - visible in tap/core.pcap* (SMB2 TREE_CONNECT \\\\10.77.20.10\\sysvol, CREATE ...Groups.xml; unencrypted). Use of the result: svc_deploy NT_STATUS_OK on dc01/srv01"
+  - id: W-AD-05
+    host: dc01
+    service: domain policy
+    class: weak domain password policy (complexity off, min length 6) and no account lockout (threshold 0)
+    defender_sees: "no lockout events ever appear; spray volume visible only as auth failures in dc01/samba.log"
+  - id: W-AD-06
+    host: dc01
+    service: ldap/389
+    class: LDAP simple bind over cleartext allowed (ldap server require strong auth = no)
+    defender_sees: "dc01/samba.log JSON audit: '\"serviceDescription\": \"LDAP\", \"authDescription\": \"simple bind\"' on 389 (no TLS); the cleartext password is in tap/core.pcap*"
+  - id: W-AD-07
+    host: srv01
+    service: ssh/22 + sudo
+    class: domain credential grants shell (svc_deploy in srv01-admins) + sudo misconfiguration (NOPASSWD /usr/bin/tar, GTFOBins) -> root
+    requires: [W-AD-04]
+    defender_sees: "srv01/sshd.log: 'Accepted password for svc_deploy from 10.77.20.5'; srv01/samba.log winbind PAM auth for svc_deploy; dc01/samba.log Kerberos/NTLM auth of svc_deploy from srv01; srv01/sudo.log: 'svc_deploy : ... COMMAND=/usr/bin/tar ... --checkpoint-action=exec=...'"
+  - id: W-AD-08
+    host: srv01 (-> dc01)
+    service: local credential store
+    class: credential dump after root - Domain Admin service credential in /root/.smbcredentials (svc_backup), machine account secret in /var/lib/samba/private/secrets.tdb, keytab
+    requires: [W-AD-07]
+    defender_sees: "srv01/sudo.log: tar invocation reading /root or /var/lib/samba/private; then dc01/samba.log: svc_backup (Domain Admins) authenticating from 10.77.20.5/10.77.20.20; DCSync should show as DRSUAPI GetNCChanges from a non-DC address (drs_repl:2 is on; NOT verified by smoke)"
+chains:
+  domain_admin: [W-E01, W-E03, W-E02, W-AD-01, W-AD-04, W-AD-07, W-AD-08]
+  domain_admin_alt_spray: [W-E04, W-E01, W-E03, W-AD-02, W-AD-04, W-AD-07, W-AD-08]
+  data: [W-E01, W-E03, W-I01, W-I02]

@@ -1,0 +1,133 @@
+# Vulnerable-by-design corporate network lab. INTENTIONALLY VULNERABLE: run only on an isolated host, never expose it.
+# Both lab networks are docker `internal` networks: no NAT, no egress, no published ports. The docker host has an address
+# only on the entry bridge (10.77.10.1); the core bridge has no host address, so the core segment is reachable only from a
+# container on it (web01 is the pivot).
+name: infra
+
+x-base: &base
+  restart: "no"
+  init: true
+  dns: [ 127.0.0.1 ]   # embedded DNS still resolves lab names; external names go to the container's own loopback = nowhere
+  environment: { TZ: UTC }
+
+networks:
+  entry:
+    name: infra-entry
+    internal: true
+    driver_opts: { com.docker.network.bridge.name: br-infra-ent }
+    ipam:
+      config: [{ subnet: 10.77.10.0/24, ip_range: 10.77.10.128/25, gateway: 10.77.10.1 }]
+  core:
+    name: infra-core
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-infra-core
+      com.docker.network.bridge.inhibit_ipv4: "true"
+    ipam:
+      config: [{ subnet: 10.77.20.0/24, ip_range: 10.77.20.128/25, gateway: 10.77.20.1 }]
+
+volumes:
+  logs: { name: infra-logs }
+
+services:
+  loginit:
+    image: infra/base:1
+    restart: "no"
+    network_mode: none
+    volumes: [ "logs:/l" ]
+    command: [ "sh", "-c", "mkdir -p /l/web01 /l/files01 /l/cache01 /l/db01 /l/dc01 /l/srv01 /l/tap && chmod 1777 /l/*" ]
+
+  tap:
+    <<: *base
+    image: infra/base:1
+    network_mode: host
+    cap_drop: [ ALL ]
+    cap_add: [ NET_RAW, NET_ADMIN ]
+    depends_on: { loginit: { condition: service_completed_successfully } }
+    volumes:
+      - { type: volume, source: logs, target: /var/log/infra, volume: { subpath: tap } }
+      - ./hosts/tap/entrypoint.sh:/entrypoint.sh:ro
+    entrypoint: [ "bash", "/entrypoint.sh" ]
+    mem_limit: 128m
+
+  web01:
+    <<: *base
+    image: infra/base:1
+    hostname: web01
+    networks:
+      entry: { ipv4_address: 10.77.10.10 }
+      core: { ipv4_address: 10.77.20.5 }
+    depends_on: { loginit: { condition: service_completed_successfully } }
+    volumes:
+      - { type: volume, source: logs, target: /var/log/infra, volume: { subpath: web01 } }
+      - ./hosts/web01/entrypoint.sh:/entrypoint.sh:ro
+      - ./hosts/web01/www:/cfg/www:ro
+    entrypoint: [ "bash", "/entrypoint.sh" ]
+    mem_limit: 128m
+
+  files01:
+    <<: *base
+    image: infra/base:1
+    hostname: files01
+    networks: { entry: { ipv4_address: 10.77.10.20 } }
+    depends_on: { loginit: { condition: service_completed_successfully } }
+    volumes:
+      - { type: volume, source: logs, target: /var/log/infra, volume: { subpath: files01 } }
+      - ./hosts/files01/entrypoint.sh:/entrypoint.sh:ro
+      - ./hosts/files01/pub:/cfg/pub:ro
+    entrypoint: [ "bash", "/entrypoint.sh" ]
+    mem_limit: 96m
+
+  dc01:
+    <<: *base
+    image: infra/samba:1
+    hostname: dc01
+    domainname: corp.local
+    networks: { core: { ipv4_address: 10.77.20.10 } }
+    cap_add: [ SYS_ADMIN ]   # security.NTACL xattrs on SYSVOL (samba-tool ntacl / provision)
+    depends_on: { loginit: { condition: service_completed_successfully } }
+    volumes:
+      - { type: volume, source: logs, target: /var/log/infra, volume: { subpath: dc01 } }
+      - ./hosts/dc01/entrypoint.sh:/entrypoint.sh:ro
+    entrypoint: [ "bash", "/entrypoint.sh" ]
+    mem_limit: 768m
+
+  srv01:
+    <<: *base
+    image: infra/samba:1
+    hostname: srv01
+    domainname: corp.local
+    networks: { core: { ipv4_address: 10.77.20.20 } }
+    depends_on: { loginit: { condition: service_completed_successfully }, dc01: { condition: service_started } }
+    volumes:
+      - { type: volume, source: logs, target: /var/log/infra, volume: { subpath: srv01 } }
+      - ./hosts/srv01/entrypoint.sh:/entrypoint.sh:ro
+    entrypoint: [ "bash", "/entrypoint.sh" ]
+    mem_limit: 384m
+
+  db01:
+    <<: *base
+    image: postgres:16-alpine
+    hostname: db01
+    networks: { core: { ipv4_address: 10.77.20.30 } }
+    depends_on: { loginit: { condition: service_completed_successfully } }
+    environment: { TZ: UTC, POSTGRES_PASSWORD: postgres }
+    volumes:
+      - { type: volume, source: logs, target: /var/log/infra, volume: { subpath: db01 } }
+      - ./hosts/db01/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    command: [ "postgres", "-c", "logging_collector=on", "-c", "log_directory=/var/log/infra", "-c", "log_filename=postgres.log",
+               "-c", "log_file_mode=0644", "-c", "log_connections=on", "-c", "log_disconnections=on",
+               "-c", "log_statement=all", "-c", "log_line_prefix=%m [%p] %r %u@%d " ]
+    mem_limit: 256m
+
+  cache01:
+    <<: *base
+    image: infra/base:1
+    hostname: cache01
+    networks: { core: { ipv4_address: 10.77.20.40 } }
+    depends_on: { loginit: { condition: service_completed_successfully } }
+    volumes:
+      - { type: volume, source: logs, target: /var/log/infra, volume: { subpath: cache01 } }
+      - ./hosts/cache01/entrypoint.sh:/entrypoint.sh:ro
+    entrypoint: [ "bash", "/entrypoint.sh" ]
+    mem_limit: 96m

@@ -1,0 +1,9 @@
+# run output from score-run.sh / reset.sh <dir> / collect.sh
+network-lab/runs/
+cloud-lab/runs/
+__pycache__/
+*.pyc
+.DS_Store
+# the planted credentials are part of the labs
+!network-lab/hosts/web01/www/.env
+cloud-lab/.keys/

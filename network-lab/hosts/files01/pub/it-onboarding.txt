@@ -1,0 +1,6 @@
+IT onboarding - new starters
+============================
+1. Your domain account (CORP\first-initial.lastname) is created with the initial password: Welcome1
+2. Change it at first logon (Ctrl+Alt+Del > Change password).
+3. File shares are on \\srv01, the intranet is http://web01/.
+4. Helpdesk: it-helpdesk@corp.local

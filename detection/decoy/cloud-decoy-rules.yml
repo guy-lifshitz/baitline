@@ -1,0 +1,146 @@
+title: 'Request signed with a decoy storage access key'
+id: 9c5533d0-1ad5-5feb-91cb-54d7115ddf0f
+name: decoy_s3_key
+status: experimental
+description: 'Any request to S3-compatible object storage signed with an access key that exists only as a decoy. The value is the example set of the cloud lab; put your own decoy key in before you deploy.'
+author: Guy Lifshitz
+date: 2026-12-19
+logsource:
+    product: minio
+    service: audit
+detection:
+    selection:
+        accessKey: 'BKPRPT0X7Q2M4N9V'
+    condition: selection
+falsepositives:
+    - 'None expected: no person or job holds the key'
+level: high
+---
+title: 'Access to a decoy storage bucket'
+id: 834a80df-c599-51f1-a2e0-b6f88ade78ac
+name: decoy_s3_bucket
+status: experimental
+description: 'Any read, list or write on a bucket that exists only as a decoy, by any key except the admin key that created it. The values are the example set of the cloud lab; put your own in before you deploy.'
+author: Guy Lifshitz
+date: 2026-12-19
+logsource:
+    product: minio
+    service: audit
+detection:
+    selection:
+        api.bucket: 'ops-db-backups'
+    filter_admin:
+        accessKey: 'minioadmin'
+    condition: selection and not filter_admin
+falsepositives:
+    - 'Inventory or backup jobs that list every bucket: exclude their access key'
+level: medium
+---
+title: 'Git server API call as a decoy account'
+id: 3bd6bca3-c82a-524c-95b4-0748c903f158
+name: decoy_git_token
+status: experimental
+description: 'An API request authenticated with the token of a Git account that exists only as a decoy. Internal git hook callbacks name the commit author and are excluded. The value is the example set of the cloud lab; put your own decoy account in before you deploy.'
+author: Guy Lifshitz
+date: 2026-12-19
+logsource:
+    product: gitlab
+    service: api_json
+detection:
+    selection:
+        username: 'build-bot'
+    filter_internal:
+        path|startswith: '/api/v4/internal'
+    condition: selection and not filter_internal
+falsepositives:
+    - 'None expected'
+level: high
+---
+title: 'Secrets vault request with a decoy token'
+id: ad5d1120-8b66-5535-8d4d-a3dd1067d764
+name: decoy_vault_token
+status: experimental
+description: 'A vault request made with a token that carries a policy no real client has, or a read or list under a decoy secret path. The audit device stores token values as HMACs, but keeps policy names in clear, so the rule keys on the policy. Needs a file or socket audit device. The values are the example set of the cloud lab; put your own in before you deploy.'
+author: Guy Lifshitz
+date: 2026-12-19
+logsource:
+    product: hashicorp_vault
+    service: audit
+detection:
+    selection_token:
+        type: 'response'
+        auth.policies: 'release-signer'
+    selection_path:
+        type: 'response'
+        request.operation:
+            - 'read'
+            - 'list'
+        request.path|startswith:
+            - 'secret/data/release/prod'
+            - 'secret/metadata/release/prod'
+    condition: 1 of selection_*
+falsepositives:
+    - 'Vault administrators browsing the whole tree: keep decoy paths outside the paths real clients list'
+level: high
+---
+title: 'Database login with a decoy role'
+id: 21b7a720-2959-54e8-970d-082c0ba5a56d
+name: decoy_db_login
+status: experimental
+description: 'A PostgreSQL login, failed or not, as a role that exists only as a decoy. The value is the example set of the cloud lab; put your own decoy role in before you deploy.'
+author: Guy Lifshitz
+date: 2026-12-19
+logsource:
+    product: postgresql
+    service: postgresql
+detection:
+    keywords:
+        - 'connection authorized: user=svc_insights '
+        - 'password authentication failed for user "svc_insights"'
+    condition: keywords
+falsepositives:
+    - 'None expected'
+level: high
+---
+title: 'Query on a decoy database table'
+id: 009a222c-9ba5-5ae1-be28-8b9ecc37ff3a
+name: decoy_db_table
+status: experimental
+description: 'A statement that reads a table which exists only as a decoy, by any role, including a superuser. Needs statement logging for that table or database (log_statement or pgaudit). Setup that creates and fills the table does not match. The value is the example set of the cloud lab; put your own decoy table in before you deploy.'
+author: Guy Lifshitz
+date: 2026-12-19
+logsource:
+    product: postgresql
+    service: postgresql
+detection:
+    keywords:
+        - 'statement: SELECT*vendor_keys'
+        - 'statement: TABLE*vendor_keys'
+        - 'statement: COPY*vendor_keys'
+        - 'execute*: SELECT*vendor_keys'
+    condition: keywords
+falsepositives:
+    - 'Schema dumps and backups: exclude their role'
+level: high
+---
+title: 'SSH sign-in attempt with a decoy account'
+id: bf5ae878-7fc1-5efe-a723-0389786d7bf2
+name: decoy_ssh_account
+status: experimental
+description: 'An SSH login, failed login or key offer for an account that exists only as a decoy. The value is the example set of the cloud lab; put your own decoy account in before you deploy.'
+author: Guy Lifshitz
+date: 2026-12-19
+logsource:
+    product: linux
+    service: sshd
+detection:
+    keywords:
+        - 'for svc-backup from'
+        - 'for invalid user svc-backup from'
+        - 'Invalid user svc-backup from'
+        - 'User svc-backup not allowed'
+        - 'authenticating user svc-backup '
+    condition: keywords
+falsepositives:
+    - 'None expected'
+level: high

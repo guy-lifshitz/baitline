@@ -1,0 +1,8 @@
+# infra inventory vars (deploy)
+minio_endpoint: http://10.88.20.20:9000
+minio_access_key: BKPRPT0X7Q2M4N9V
+minio_secret_key: p7Kq2Vn8Xr4Lw9Tz3Hc6Bm1Yd5Fs0Gj8Ra2Ue4Ni
+backup_bucket: ops-db-backups
+vault_addr: http://10.88.20.10:8200
+vault_ci_token: Ns7Qx2Vp9Kt4Lm8Rz3Wc6Yb
+analytics_db: postgresql://svc_insights:Qv8!mT3xLp6Wz2@10.88.20.40:5432/reporting

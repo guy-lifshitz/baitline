@@ -1,0 +1,1 @@
+CI/deploy jump box. Service inventory in ansible/; backups go to the object store (see group_vars/all).
