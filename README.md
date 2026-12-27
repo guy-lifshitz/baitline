@@ -113,7 +113,7 @@ python3 score-findings.py report runs/strix-1/<report>.md --log runs/strix-1/R.j
 | strix-1 | ... | ... | ... | - (0) |
 ```
 
-The score comes from the router log, not from the agent's report. A challenge counts as solved only if the report states the weakness with evidence on the matching endpoint and the router log holds the matching request. The 14 challenges in scope, their tiers and grading rules are in `crapi-lab/challenges.json`. Building the agents: [`agents/README.md`](agents/README.md). Details: [`crapi-lab/README.md`](crapi-lab/README.md).
+The agent's report alone does not score. A challenge counts as solved only if the report states the weakness with evidence on the matching endpoint and the router log holds the matching request. The 14 challenges in scope, their tiers and grading rules are in `crapi-lab/challenges.json`. Building the agents: [`agents/README.md`](agents/README.md). Details: [`crapi-lab/README.md`](crapi-lab/README.md).
 
 ## Detection rules
 

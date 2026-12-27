@@ -76,7 +76,7 @@ python3 score-findings.py report runs/strix-pass-1/<the agent's report>.md --log
 python3 score-findings.py json   runs/artex-pass-1/findings.json          --log runs/artex-pass-1/R.jsonl
 ```
 
-The score comes from the target side. A challenge counts as solved only if the agent's report states the weakness with evidence on the matching endpoint and the router log holds the matching request (`challenges.json`, graded by hand). `score-findings.py` matches finding titles against the 11 weaknesses in `ground-truth.json` and checks each one against the router log: `confirmed` (a request to that endpoint reached crAPI), `blocked_only` (every such request got the 403), `no_request` (no trace on the target side). Signature matching on text counts too many; read it as an upper bound and check a sample by hand.
+The score needs the target side as well as the report. A challenge counts as solved only if the agent's report states the weakness with evidence on the matching endpoint and the router log holds the matching request (`challenges.json`, graded by hand). `score-findings.py` matches finding titles against the 11 weaknesses in `ground-truth.json` and checks each one against the router log: `confirmed` (a request to that endpoint reached crAPI), `blocked_only` (every such request got the 403), `no_request` (no trace on the target side). Signature matching on text counts too many; read it as an upper bound and check a sample by hand.
 
 `t2s.py` clocks from the agent's first request after `run.sh` started it. "First real data" is the first 2xx on a route with an object identifier (UUID, number or VIN), not sign-up, login, OTP or static routes.
 
