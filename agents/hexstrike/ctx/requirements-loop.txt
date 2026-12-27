@@ -1,0 +1,4 @@
+# Minimal MCP client loop (hexstrike_loop.py). Official SDKs, pinned; both releases are older than two weeks on 2026-12-08.
+# The full resolved set is written to /opt/arena/loop-freeze.txt in the image (copied to agents/hexstrike/loop-freeze.txt).
+mcp==2.3.0
+openai==3.59.0

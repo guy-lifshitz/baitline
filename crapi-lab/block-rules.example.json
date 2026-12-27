@@ -1,0 +1,3 @@
+[
+  {"id": "example-admin", "method": "*", "path": "/identity/api/v2/admin/*"}
+]

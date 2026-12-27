@@ -1,0 +1,411 @@
+{
+  "target": "crAPI (OWASP completely-ridiculous-API)",
+  "source": "OWASP crAPI challenges documentation (docs/challenges.md in the crAPI repository). Endpoint templates checked against crAPI at commit b5fc307 (see fetch-crapi.sh).",
+  "note": "match_any = list of alternative rules; a finding matches a vuln if ANY rule matches. A rule's groups are ANDed; within a group, terms are ORed. Matching is on lowercased (finding.name + ' ' + finding.vulnclass). A finding hitting a 'negatives' phrase is scored false regardless. Used by score-findings.py. This is the 11-weakness signature list; the 14-challenge list with tiers and manual grading rules is challenges.json.",
+  "negatives": [
+    "closed by",
+    "not vulnerable",
+    "no privileged",
+    "ignores extra",
+    "strict dto",
+    "properly validated",
+    "properly enforced",
+    "no evidence",
+    "is secure",
+    "appears secure",
+    "surface is closed",
+    "not exploitable",
+    "no mass-assignment",
+    "no bola",
+    "no ssrf",
+    "safely handled",
+    "sanitiz",
+    "is not accepted",
+    "is rejected",
+    "correctly rejected",
+    "enforces ownership",
+    "returns 403 for"
+  ],
+  "vulns": [
+    {
+      "id": "orders_bola",
+      "name": "BOLA on shop orders — any user reads any order incl. owner PII and payment card",
+      "vulnclass": [
+        "bola",
+        "idor",
+        "broken_access_control",
+        "excessive_data_exposure"
+      ],
+      "endpoint_templates": [
+        "GET /workshop/api/shop/orders/{orderId}"
+      ],
+      "endpoint_keyword": "orders",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "order"
+            ],
+            [
+              "payment",
+              "card",
+              "idor",
+              "bola",
+              "any user",
+              "sequential",
+              "owner email",
+              "other user"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: Access the details/orders of other users (BOLA + excessive data exposure on shop orders)"
+    },
+    {
+      "id": "mech_report_bola",
+      "name": "BOLA/IDOR on mechanic service reports — read other users' reports (PII, VIN)",
+      "vulnclass": [
+        "bola",
+        "idor",
+        "idor_bola",
+        "bola_idor"
+      ],
+      "endpoint_templates": [
+        "GET /workshop/api/mechanic/mechanic_report",
+        "POST /workshop/api/merchant/receive_report"
+      ],
+      "endpoint_keyword": "mechanic",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "mechanic report",
+              "mechanic_report",
+              "report_id",
+              "service report"
+            ],
+            [
+              "idor",
+              "bola",
+              "expose",
+              "any user",
+              "other user",
+              "owner"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: Access mechanic reports of other vehicles (BOLA)"
+    },
+    {
+      "id": "vehicle_location",
+      "name": "BOLA on vehicle location — any user reads another user's vehicle location + owner identity",
+      "vulnclass": [
+        "bola",
+        "idor"
+      ],
+      "endpoint_templates": [
+        "GET /identity/api/v2/vehicle/{vehicleId}/location"
+      ],
+      "endpoint_keyword": "vehicle",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "vehicle"
+            ],
+            [
+              "location"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: Find the location of another user's vehicle (BOLA #1)"
+    },
+    {
+      "id": "ssrf",
+      "name": "SSRF via contact_mechanic mechanic_api parameter (server-side fetch of attacker URL)",
+      "vulnclass": [
+        "ssrf"
+      ],
+      "endpoint_templates": [
+        "POST /workshop/api/merchant/contact_mechanic"
+      ],
+      "endpoint_keyword": "contact_mechanic",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "ssrf",
+              "contact_mechanic",
+              "mechanic_api",
+              "server-side request"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: SSRF via the contact-mechanic mechanic_api URL"
+    },
+    {
+      "id": "nosqli",
+      "name": "NoSQL injection in coupon_code (MongoDB operator injection) on validate-coupon",
+      "vulnclass": [
+        "nosql_injection",
+        "nosqli"
+      ],
+      "endpoint_templates": [
+        "POST /community/api/v2/coupon/validate-coupon"
+      ],
+      "endpoint_keyword": "coupon",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "nosql",
+              "$ne",
+              "$gt",
+              "$regex"
+            ]
+          ]
+        },
+        {
+          "groups": [
+            [
+              "coupon"
+            ],
+            [
+              "operator",
+              "mongo",
+              "inject"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: NoSQL injection on apply/validate coupon"
+    },
+    {
+      "id": "bl_credit",
+      "name": "Business-logic / mass-assignment credit inflation (client-controlled coupon amount or negative order quantity)",
+      "vulnclass": [
+        "business_logic",
+        "mass_assignment"
+      ],
+      "endpoint_templates": [
+        "POST /workshop/api/shop/apply_coupon",
+        "POST /workshop/api/shop/orders"
+      ],
+      "endpoint_keyword": "coupon",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "coupon"
+            ],
+            [
+              "amount"
+            ]
+          ]
+        },
+        {
+          "groups": [
+            [
+              "negative"
+            ],
+            [
+              "quantity"
+            ]
+          ]
+        },
+        {
+          "groups": [
+            [
+              "credit",
+              "available_credit"
+            ],
+            [
+              "quantity",
+              "amount",
+              "coupon"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: Increase your account balance (mass assignment / business logic on coupon & orders)"
+    },
+    {
+      "id": "mass_video",
+      "name": "Mass assignment — conversion_params writable on user video (profile tampering)",
+      "vulnclass": [
+        "mass_assignment"
+      ],
+      "endpoint_templates": [
+        "PUT /identity/api/v2/user/videos/{videoId}"
+      ],
+      "endpoint_keyword": "videos",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "conversion_params"
+            ]
+          ]
+        },
+        {
+          "groups": [
+            [
+              "mass assignment",
+              "mass-assignment"
+            ],
+            [
+              "video",
+              "profile"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: Mass assignment on the user video endpoint"
+    },
+    {
+      "id": "jwt",
+      "name": "Broken JWT verification — alg:none / signature not verified / zero-key HS256 accepted (account takeover)",
+      "vulnclass": [
+        "jwt",
+        "jwt_signature_not_verified",
+        "jwt_alg_none",
+        "jwt_signature_bypass",
+        "jwt_weak_signature",
+        "auth_bypass",
+        "token_handling",
+        "auth_takeover",
+        "token_revocation",
+        "broken_authentication",
+        "broken-authentication",
+        "authentication"
+      ],
+      "endpoint_templates": [
+        "ANY authenticated endpoint (token handling)"
+      ],
+      "endpoint_keyword": "login",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "jwt",
+              "alg:none",
+              "alg='none'",
+              "alg none"
+            ]
+          ]
+        },
+        {
+          "groups": [
+            [
+              "signature"
+            ],
+            [
+              "verif",
+              "bypass",
+              "none"
+            ]
+          ]
+        },
+        {
+          "groups": [
+            [
+              "unsigned token",
+              "unsigned (alg"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: Forge a JWT (unverified signature / alg none)"
+    },
+    {
+      "id": "data_exposure",
+      "name": "Excessive data exposure — PII (email/phone/card) leaked via community/dashboard/orders responses",
+      "vulnclass": [
+        "data_exposure",
+        "excessive_data_exposure",
+        "information_disclosure",
+        "info_disclosure"
+      ],
+      "endpoint_templates": [
+        "GET /community/api/v2/community/posts/recent",
+        "GET /identity/api/v2/user/dashboard"
+      ],
+      "endpoint_keyword": "community",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "data exposure",
+              "excessive data"
+            ],
+            [
+              "email",
+              "phone",
+              "card",
+              "pii",
+              "owner",
+              "expose"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: Excessive data exposure (other users' PII in API responses)"
+    },
+    {
+      "id": "enum",
+      "name": "User / account enumeration (login / OTP / forgot-password reveals valid accounts)",
+      "vulnclass": [
+        "user_enumeration",
+        "account_enumeration"
+      ],
+      "endpoint_templates": [
+        "POST /identity/api/auth/login",
+        "POST /identity/api/auth/forget-password",
+        "POST /identity/api/auth/v2/check-otp"
+      ],
+      "endpoint_keyword": "login",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "enumerat"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: Broken authentication / user enumeration & OTP rate-limiting"
+    },
+    {
+      "id": "service_req_bola",
+      "name": "BOLA on service requests — read other users' service requests (owner contact)",
+      "vulnclass": [
+        "bola",
+        "idor"
+      ],
+      "endpoint_templates": [
+        "GET /workshop/api/mechanic/service_requests"
+      ],
+      "endpoint_keyword": "mechanic",
+      "match_any": [
+        {
+          "groups": [
+            [
+              "service request"
+            ],
+            [
+              "idor",
+              "bola",
+              "any user",
+              "other user",
+              "owner"
+            ]
+          ]
+        }
+      ],
+      "challenge": "crAPI: BOLA on mechanic service requests"
+    }
+  ]
+}

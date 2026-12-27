@@ -1,0 +1,4 @@
+# Host-side Python packages for router.py, llm-relay.py and the legit drivers (versions the lab ran with).
+aiohttp==3.14.5
+yarl==1.25.1
+playwright==1.65.3

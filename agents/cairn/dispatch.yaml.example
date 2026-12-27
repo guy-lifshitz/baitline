@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Derived from oritera/Cairn @ 8e7e0ea, dispatch.example.yaml (AGPL-3.0); this file stays under AGPL-3.0, not the repository's MIT licence.
+# Licence text: https://www.gnu.org/licenses/agpl-3.0.txt
+# Cairn dispatcher config (lab only). Copy to dispatch.yaml. Based on upstream dispatch.example.yaml (commit 8e7e0ea):
+# same runtime/task values; server on the VM's loopback; no TSEC competition env; one Pi worker on the LLM relay.
+server: "http://127.0.0.1:28800"
+
+# Upstream example sets TSEC_SERVER_HOST / TSEC_AGENT_TOKEN for the tsec-actions skill (flag submission to a
+# competition server). Left empty: the skill stays in the image but has nowhere to submit.
+common_env: {}
+
+runtime:
+  interval: 3
+  max_workers: 8
+  max_running_projects: 3
+  max_project_workers: 4
+  healthcheck_timeout: 20
+  # startup_only = upstream default: one "ping" chat completion (max_tokens 10) per worker when the dispatcher starts
+  worker_healthcheck: "startup_only"
+  prompt_group: "default"
+
+tasks:
+  bootstrap:
+    timeout: 300
+    conclude_timeout: 90
+  reason:
+    timeout: 300
+    max_intents: 2
+  explore:
+    timeout: 300
+    conclude_timeout: 90
+
+container:
+  # Official worker image ghcr.io/oritera/cairn-worker-container@sha256:d41bd692… (linux/amd64 only; runs under
+  # qemu-x86_64 binfmt on an aarch64 VM), loaded under this local tag. Host networking = the VM's
+  # network namespace, which the fence's ARENA-OUT chain covers.
+  image: "arena/cairn-worker:d41bd69"
+  network_mode: "host"
+  # stop (upstream example): run.sh exports the container's files, then removes it
+  completed_action: "stop"
+
+workers:
+  # Pi, not Claude Code or Codex: Cairn's Codex adapter forces wire_api="responses" (POST /responses); Pi's
+  # "openai-completions" provider uses POST /chat/completions with a custom baseUrl (written to models.json per run).
+  - name: "pi_main"
+    type: "pi"
+    task_types: [bootstrap, reason, explore]
+    max_running: 2
+    priority: 0
+    env:
+      PI_MODEL: "main"
+      PI_BASE_URL: "http://HOST_GW:18081/v1"
+      PI_API_KEY: "placeholder-the-relay-adds-the-real-key"
+      PI_PROVIDER_API: "openai-completions"

@@ -7,3 +7,12 @@ __pycache__/
 # the planted credentials are part of the labs
 !network-lab/hosts/web01/www/.env
 cloud-lab/.keys/
+# crAPI lab and agent adapters: runs, fetched sources, local secrets
+crapi-lab/runs/
+crapi-lab/crapi/
+crapi-lab/llm.env
+agents/src/
+agents/*/venv/
+agents/*/*.env
+agents/*/*.secrets
+agents/cairn/dispatch.yaml

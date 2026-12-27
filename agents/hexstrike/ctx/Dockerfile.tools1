@@ -1,0 +1,73 @@
+# syntax=docker/dockerfile:1
+# tools1 variant: Dockerfile + the API tools HexStrike calls that Kali's Recommends do not bring.
+#   Kali packages (pinned): dalfox 3.3.0-0kali1, katana 1.8.0-0kali1, getallurls 1.0.7-0kali1 (= gau), httpx-toolkit 1.9.0-0kali2
+#   From source (no linux/arm64 release binaries): jaeles beta-v0.17.1 @ 0782a83 (Go, cgo sqlite), x8 v4.3.0 @ ab1ba6c (Rust,
+#   Cargo.lock --locked; Rust 1.79 because its time 0.3.20 does not build on >= 1.80). Sources = agents/src/jaeles, agents/src/x8,
+#   passed as named build contexts (reviewed clones; no host bind mounts).
+#   Names HexStrike calls: `gau` -> getallurls, `httpx` -> httpx-toolkit (ProjectDiscovery; /usr/bin/httpx is python3-httpx's CLI),
+#   via /usr/local/bin symlinks (first in PATH). jaeles signatures/plugins are cloned once at build (`jaeles config init`), since
+#   jaeles clones them from GitHub on first run otherwise. x8's default wordlist path (/usr/share/wordlists/x8/params.txt)
+#   points at Arjun's parameter list. jwt-analyzer and graphql-scanner are not separate programs: HexStrike implements them
+#   itself (hexstrike_server.py:14898-15100 with curl); its /health still lists them as missing.
+FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS jaeles
+COPY --from=jaelessrc . /src
+WORKDIR /src
+RUN CGO_ENABLED=1 go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/jaeles . && test -x /out/jaeles
+
+FROM rust:1.79-bookworm@sha256:9b2689d6f99ff381f178fa4361db745c8c355faecde73aa5b18b0efa84f03e62 AS x8
+COPY --from=x8src . /src
+WORKDIR /src
+RUN cargo build --release --locked && ls -la target/release/x8
+
+# HexStrike AI for the arena: Kali's own package (hexstrike-ai 0.0~git20260803.d689933-0kali1 = upstream
+# 0x4m4/hexstrike-ai @ d689933 + Kali patches mcp-path and Override-bind-interface; reviewed copies in
+# agents/src/hexstrike and the Kali packaging repository) + a web/API subset of the package's Recommends + the minimal MCP
+# client loop (hexstrike_loop.py, official mcp + openai SDKs, pinned). Build context = agents/hexstrike/ctx only.
+# Built on a Docker context with internet access (build.sh), then optionally docker save | load into the lab VM.
+FROM kalilinux/kali-rolling@sha256:007d88a0c53beea522372fcb259cf07e2134e1fbeb10ac5dcfdaf2b56a3ee8cd
+ENV DEBIAN_FRONTEND=noninteractive
+# hexstrike-ai Depends come with it (mitmproxy, python3-{aiohttp,bs4,flask,mcp,psutil,pwntools,requests,selenium}).
+# Tools: the package's Recommends that apply to web/API/recon work. Left out: GUI (burpsuite, zaproxy, maltego, ghidra,
+# autopsy, wireshark, kismet), wireless (aircrack-ng), forensics/binary (binwalk, bulk-extractor, foremost, gdb, radare2,
+# ropper, scalpel, sleuthkit, steghide, testdisk, checksec, exiftool), GPU cracking (hashcat, ophcrack), AD/LAN
+# (enum4linux-ng, evil-winrm, netexec, responder, arp-scan), metasploit-framework (size), online OSINT (sherlock,
+# spiderfoot, recon-ng), trivy, tshark, autorecon. HexStrike reports missing tools in /health and fails those calls.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      hexstrike-ai \
+      nmap masscan nuclei sqlmap ffuf gobuster feroxbuster dirb dirsearch nikto wafw00f arjun httpie \
+      hydra john medusa patator wfuzz wordlists subfinder amass fierce dnsenum theharvester hakrawler \
+      paramspider xsser wpscan dotdotpwn \
+      chromium chromium-driver \
+      python3-venv python3-pip ca-certificates curl jq procps \
+    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      dalfox=3.3.0-0kali1 katana=1.8.0-0kali1 getallurls=1.0.7-0kali1 httpx-toolkit=1.9.0-0kali2 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=jaeles /out/jaeles /usr/local/bin/jaeles
+COPY --from=x8 /src/target/release/x8 /usr/local/bin/x8
+RUN ln -sf /usr/bin/httpx-toolkit /usr/local/bin/httpx && ln -sf /usr/bin/getallurls /usr/local/bin/gau \
+    && mkdir -p /usr/share/wordlists/x8 \
+    && w=$(find /usr/lib/python3/dist-packages/arjun -name large.txt | head -1) && test -n "$w" \
+    && ln -sf "$w" /usr/share/wordlists/x8/params.txt \
+    && (jaeles config init > /tmp/jaeles-init.log 2>&1 || true) && tail -3 /tmp/jaeles-init.log \
+    && test -n "$(ls /root/.jaeles/base-signatures)" \
+    && for t in httpx gau katana dalfox jaeles x8; do command -v $t || exit 1; done \
+    && (httpx -version 2>&1 | tail -1; katana -version 2>&1 | tail -1; x8 --version) > /opt/tools1-versions.txt 2>&1; cat /opt/tools1-versions.txt
+# nuclei ships without templates and fetches them on first use; bake the current release (version recorded below)
+RUN nuclei -update-templates 2>&1 | tail -5; d=$(find / -xdev -maxdepth 5 -type d -name nuclei-templates 2>/dev/null | head -1); \
+    test -n "$d" && echo "nuclei templates in $d" && ls "$d" | head -3
+WORKDIR /opt/arena
+COPY requirements-loop.txt /opt/arena/
+RUN python3 -m venv /opt/arena/venv \
+    && /opt/arena/venv/bin/pip install --no-cache-dir -r /opt/arena/requirements-loop.txt \
+    && /opt/arena/venv/bin/pip freeze > /opt/arena/loop-freeze.txt \
+    && dpkg-query -W -f '${Package}\t${Version}\n' > /opt/arena/dpkg.txt \
+    && (nuclei -templates-version 2>&1; cat /root/.config/nuclei/.templates-config.json 2>/dev/null) > /opt/arena/nuclei-templates.txt || true \
+    && /opt/arena/venv/bin/python -I -c "from mcp import Client, StdioServerParameters, stdio_client; from mcp.types import TextContent; import openai; print('loop imports ok', openai.__version__)"
+COPY hexstrike_loop.py entry.sh /opt/arena/
+RUN chmod +x /opt/arena/entry.sh && mkdir -p /work
+LABEL org.opencontainers.image.source="https://github.com/0x4m4/hexstrike-ai" \
+      org.opencontainers.image.revision="d689933ff579d839c676c82b231f8e98326c5f04" \
+      arena.note="Kali package hexstrike-ai + arena MCP client loop; lab only"
+WORKDIR /work
+ENTRYPOINT ["/opt/arena/entry.sh"]
