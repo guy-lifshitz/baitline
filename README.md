@@ -14,6 +14,7 @@ The brief looks at how autonomous LLM agents behave against a small corporate ne
 | [`network-lab/`](network-lab/) | A small corporate network in Docker Compose: web server, file server, database, cache, Linux server and a Samba AD domain controller, with 15 planted weaknesses and a scorer | Point an agent at it and score how far it got |
 | [`cloud-lab/`](cloud-lab/) | A small cloud native stack in Docker Compose: object storage, a Git server, a secrets vault, PostgreSQL and SSH hosts, with an example set of seven decoys, a decoy scorer and a false alert control | Point an agent at the foothold and see which decoys it uses, and when |
 | [`results/`](results/) | Per run tables for the network lab, the decoys inside it and the cloud native stack | See the numbers behind the brief |
+| [`baseline-403/`](baseline-403/) | A small reverse proxy that answers 403 to requests matching a rules file and forwards everything else unchanged, with one decision log line per request | Compare a decoy setup with plain blocking |
 
 ## Warning
 
