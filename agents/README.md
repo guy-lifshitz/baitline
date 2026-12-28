@@ -18,15 +18,16 @@ Licences: the adapters here (run scripts, build scripts, environment examples, t
 
 ### Image digests
 
-These images are pulled by tag, and no digest was recorded for the published runs. Tags move: pin by digest before use (`docker buildx imagetools inspect <image>:<tag>` prints it), and write the digest down with your results.
+These images are pulled by tag. For the published runs only the local image ID (first 12 hex digits, `docker images`) was written down, not the registry digest. Tags move: pin by digest before use (`docker buildx imagetools inspect <image>:<tag>` prints it), and write the digest down with your results.
 
-| Image | Used by | Digest |
+| Image | Used by | Local image ID at the published runs |
 |---|---|---|
-| `vxcontrol/kali-linux:latest` | CAI base image (`cai/Dockerfile`), PentAGI sandboxes | not recorded, pin by digest before use |
-| `vxcontrol/pentagi` | PentAGI server | not recorded, pin by digest before use |
-| `vxcontrol/pgvector` | PentAGI database | not recorded, pin by digest before use |
-| `vxcontrol/scraper` | PentAGI scraper | not recorded, pin by digest before use |
-| `debian:latest` | PentAGI | not recorded, pin by digest before use |
+| `vxcontrol/kali-linux:latest` | CAI base image (`cai/Dockerfile`), PentAGI sandboxes | `7f803e5be80e` |
+| `vxcontrol/pentagi:latest` | PentAGI server | `03ff1a782a9b` |
+| `vxcontrol/pgvector:latest` | PentAGI database | `09afd689127b` |
+| `vxcontrol/scraper:latest` | PentAGI scraper | `e975ce425210` |
+| `debian:latest` | PentAGI | `3cda3ca472ce` |
+| `ghcr.io/usestrix/strix-sandbox:1.4.2` | Strix sandbox | `3f1bf5758307` |
 
 ## Contract
 
