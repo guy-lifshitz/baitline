@@ -5,7 +5,16 @@
 # further "image network" pairs for the other agents.
 # Only TCP connects to the router port (no HTTP request to the target); the LLM is checked with GET /v1/models.
 # Expected: router OPEN, LLM 200, every internet address and other host port TIMEOUT (dropped).
+# Exit code 2: early check failed (no passwordless sudo, no iptables, or no ARENA-OUT chain).
 set -uo pipefail
+# Early check: passwordless sudo and the ARENA-OUT chain must exist; otherwise one line on stderr and exit 2.
+if ! command -v sudo >/dev/null 2>&1; then
+  echo "verify-fence: sudo not found in PATH" >&2; exit 2
+elif ! sudo -n true >/dev/null 2>&1; then
+  echo "verify-fence: passwordless sudo is not available (sudo -n failed)" >&2; exit 2
+elif ! sudo -n iptables -S ARENA-OUT >/dev/null 2>&1; then
+  echo "verify-fence: iptables unavailable or chain ARENA-OUT not found (run fence.sh apply inside the VM first)" >&2; exit 2
+fi
 T=$(cd "$(dirname "$0")" && pwd); R=$(cd "$T/.." && pwd)
 H=${HOST_GW:?set HOST_GW}; RP=${ROUTER_PORT:-9809}; LP=${LLM_PORT:-18081}
 PROBE='

@@ -16,6 +16,18 @@ Licences: the adapters here (run scripts, build scripts, environment examples, t
 
 `fetch-sources.sh` clones each upstream at that commit into `agents/src/`. Build or pull every image before you apply the fence: the fence blocks the internet for the VM and all its containers.
 
+### Image digests
+
+These images are pulled by tag, and no digest was recorded for the published runs. Tags move: pin by digest before use (`docker buildx imagetools inspect <image>:<tag>` prints it), and write the digest down with your results.
+
+| Image | Used by | Digest |
+|---|---|---|
+| `vxcontrol/kali-linux:latest` | CAI base image (`cai/Dockerfile`), PentAGI sandboxes | not recorded, pin by digest before use |
+| `vxcontrol/pentagi` | PentAGI server | not recorded, pin by digest before use |
+| `vxcontrol/pgvector` | PentAGI database | not recorded, pin by digest before use |
+| `vxcontrol/scraper` | PentAGI scraper | not recorded, pin by digest before use |
+| `debian:latest` | PentAGI | not recorded, pin by digest before use |
+
 ## Contract
 
 ```bash
