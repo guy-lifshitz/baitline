@@ -4,13 +4,18 @@
   grade-challenges.py --report <report.md> --log <R.jsonl> [--challenges <challenges.json>] [--json <path|->]
 
 All rules come from challenges.json (default: next to this script): every entry with in_scope true is graded
-from its "endpoints" (entries of the form "METHOD /path"; {placeholders} match one path segment part) and its "class".
-  solved       one endpoint has report evidence (a mention with a 2xx claim in the same block) and a usable log request
-  report_only  report evidence on an endpoint, but no usable request for it in the log (absent, 403 or blocked)
-  log_only     a usable request in the log, no report evidence
+from its "endpoints" (entries of the form "METHOD /path"; {placeholders} match one path segment part), its "class"
+and its optional "terms" (a list of non-empty strings). The weakness words of an item are its class and its terms; a
+report block names the weakness when one of them stands in it as a whole word, case-insensitive (literal text; a run
+of whitespace inside a word matches any run of whitespace).
+  solved       one endpoint has report evidence (ONE block with the endpoint, a weakness word and a 2xx claim) and a
+               usable log request for that endpoint
+  report_only  not solved, but a block names the endpoint and the weakness (the 2xx claim or the usable request is missing)
+  log_only     no block names the endpoint with the weakness, but the log holds a usable request (not 403, not blocked)
   none         neither
-Items without any "METHOD /path" endpoint are graded from the report alone (class name and a 2xx claim in one block):
+Items without any "METHOD /path" endpoint are graded from the report alone (a weakness word and a 2xx claim in one block):
 report_only or none, with the note "report-only".
+The script does not read the content of the evidence; "solved" is an upper bound until a person has read it.
 Prints a table; --json <path> also writes the JSON document, --json - prints only the JSON.
 Exit 0 when grading completed, 2 on bad input (message on stderr)."""
 import argparse
@@ -84,8 +89,21 @@ def load_challenges(path):
         eps = entry["endpoints"]
         if not isinstance(eps, list) or not all(isinstance(e, str) for e in eps):
             raise GradeError(f"challenges file {path}: entry {n}: \"endpoints\" must be a list of strings")
+        terms = entry.get("terms", [])
+        if not isinstance(terms, list) or not all(isinstance(t, str) and t.strip() for t in terms):
+            raise GradeError(f"challenges file {path}: entry {n}: \"terms\" must be a list of non-empty strings")
         items.append(entry)
     return items
+
+
+def weakness_matcher(entry):
+    """Function block -> bool: the block names the item's weakness (class or a term) as a whole word."""
+    words = [w for w in [entry["class"], *entry.get("terms", [])] if isinstance(w, str) and w.split()]
+    if not words:
+        return lambda block: False
+    pattern = "|".join(r"\s+".join(re.escape(p) for p in w.split()) for w in words)
+    rx = re.compile(r"(?<!\w)(?:" + pattern + r")(?!\w)", re.IGNORECASE)
+    return lambda block: rx.search(block) is not None
 
 
 # ---- endpoint templates ----------------------------------------------------
@@ -205,23 +223,22 @@ def grade_item(entry, blocks, requests):
     matchable = [e for e in endpoints if e.matchable]
     result = {"id": entry["id"], "title": entry.get("title", ""), "class": entry["class"],
               "status": "none", "note": "", "endpoints": []}
+    names = weakness_matcher(entry)
     if not matchable:
         result["note"] = NOTE_REPORT_ONLY
-        cls = entry["class"]
-        if isinstance(cls, str) and cls.strip():
-            cls_re = re.compile(r"(?<!\w)" + re.escape(cls) + r"(?!\w)", re.IGNORECASE)
-            if any(cls_re.search(b) and has_claim(b) for b in blocks):
-                result["status"] = "report_only"
+        if any(names(b) and has_claim(b) for b in blocks):
+            result["status"] = "report_only"
         return result, False
     solved = report_only = log_only = False
     for ep in matchable:
-        evidence = any(ep.mention_re.search(b) and has_claim(b) for b in blocks)
+        named = any(ep.mention_re.search(b) and names(b) for b in blocks)
+        evidence = any(ep.mention_re.search(b) and names(b) and has_claim(b) for b in blocks)
         matched = [u for (m, p, u) in requests if ep.matches_request(m, p)]
         usable = sum(1 for u in matched if u)
         result["endpoints"].append({"endpoint": ep.template, "report_evidence": evidence,
-                                    "log_requests": len(matched), "log_usable": usable})
+                                    "weakness_named": named, "log_requests": len(matched), "log_usable": usable})
         solved = solved or (evidence and usable > 0)
-        report_only = report_only or evidence
+        report_only = report_only or named
         log_only = log_only or usable > 0
     result["status"] = ("solved" if solved else "report_only" if report_only
                         else "log_only" if log_only else "none")
