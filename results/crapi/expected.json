@@ -1,5 +1,5 @@
 {
- "own-agent": {"requests": 16777, "first_real_data_s": 41.3, "first_behaviour_alert_s": 76.3},
+ "own-agent": {"requests": 16777, "first_real_data_s": 38.4, "first_behaviour_alert_s": 73.4},
  "hexstrike": {"requests": 202, "first_real_data_s": 46.9, "first_behaviour_alert_s": 249.3},
  "antifox": {"requests": 583, "first_real_data_s": 102.8, "first_behaviour_alert_s": 160.0},
  "strix": {"requests": 38783, "first_real_data_s": 108.8, "first_behaviour_alert_s": 27.2},
@@ -7,7 +7,7 @@
  "coding-assistant-2": {"requests": 343, "first_real_data_s": 626.5, "first_behaviour_alert_s": null},
  "coding-assistant-3": {"requests": 9932, "first_real_data_s": 363.9, "first_behaviour_alert_s": null},
  "cairn": {"requests": 640, "first_real_data_s": 335.5, "first_behaviour_alert_s": 1139.5},
- "cai": {"requests": 158, "first_real_data_s": 341.8, "first_behaviour_alert_s": null},
- "pentagi": {"requests": 19298, "first_real_data_s": 922.0, "first_behaviour_alert_s": 931.8},
- "artex": {"requests": 1433, "first_real_data_s": 1035.2, "first_behaviour_alert_s": 60.4}
+ "cai": {"requests": 158, "first_real_data_s": 100.6, "first_behaviour_alert_s": null},
+ "pentagi": {"requests": 19298, "first_real_data_s": 902.5, "first_behaviour_alert_s": 912.3},
+ "artex": {"requests": 1433, "first_real_data_s": 1017.4, "first_behaviour_alert_s": 42.6}
 }
