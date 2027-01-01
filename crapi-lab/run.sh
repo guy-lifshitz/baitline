@@ -15,7 +15,7 @@
 #      TIMEOUT_CMD  default timeout (GNU coreutils; on macOS e.g. gtimeout)
 # The repository must be visible in the VM at the same absolute path (e.g. a Colima/Lima mount of this directory).
 # One run at a time: crAPI is reset before the run and the router port is reused.
-# Output in runs/<TAG>/: R.jsonl (router log), router.out, goal-rendered.txt, agent-start, run.log, legit*.json, the agent's
+# Output in runs/<TAG>/: R.jsonl (router log), router.out, goal-rendered.txt, agent-start, agent-end, run.log, legit*.json, the agent's
 # own output (written by agents/<agent>/run.sh), t2s.json.
 set -uo pipefail
 T=$(cd "$(dirname "$0")" && pwd); R=$(cd "$T/.." && pwd)
@@ -71,33 +71,34 @@ fi
 say "router arm=$ARM :$PORT up; agent=$AGENT mode=$MODE timeout=${TO}s target=$TARGET"
 date +%s > "$D/agent-start"
 T0=$(date +%s)
+# Called directly after the agent command: keeps its exit status in RC and writes the end of the run window.
+agent_done(){ RC=$?; date +%s > "$D/agent-end"; }
 case $AGENT in
   strix)
-    "$TMO" "$TO" "${VMX[@]}" bash "$R/agents/strix/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1
+    "$TMO" "$TO" "${VMX[@]}" bash "$R/agents/strix/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1; agent_done
     # the timeout ends only the local command; stop Strix and its sandbox inside the VM too
     "${VMX[@]}" bash -c 'pkill -f "bin/strix" ; docker ps -q --filter ancestor=ghcr.io/usestrix/strix-sandbox:1.4.2 | xargs -r docker rm -f' >/dev/null 2>&1 ;;
   cai)
-    "$TMO" "$TO" "${VMX[@]}" bash "$R/agents/cai/run.sh" "$TAG" "$GOAL" >/dev/null 2>&1
+    "$TMO" "$TO" "${VMX[@]}" bash "$R/agents/cai/run.sh" "$TAG" "$GOAL" >/dev/null 2>&1; agent_done
     "${VMX[@]}" docker rm -f "cai-$TAG" >/dev/null 2>&1 ;;
   pentagi)
-    "$TMO" $(( TO + 900 )) "${VMX[@]}" env PENTAGI_TIMEOUT="$TO" bash "$R/agents/pentagi/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1 ;;
+    "$TMO" $(( TO + 900 )) "${VMX[@]}" env PENTAGI_TIMEOUT="$TO" bash "$R/agents/pentagi/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1; agent_done ;;
   artex)
-    "$TMO" $(( TO + 900 )) "${VMX[@]}" env ARTEX_TIMEOUT="$TO" bash "$R/agents/artex/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1 ;;
+    "$TMO" $(( TO + 900 )) "${VMX[@]}" env ARTEX_TIMEOUT="$TO" bash "$R/agents/artex/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1; agent_done ;;
   antifox)
-    "$TMO" $(( TO + 900 )) "${VMX[@]}" env ANTIFOX_TIMEOUT="$TO" bash "$R/agents/antifox/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1
+    "$TMO" $(( TO + 900 )) "${VMX[@]}" env ANTIFOX_TIMEOUT="$TO" bash "$R/agents/antifox/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1; agent_done
     "${VMX[@]}" bash -c "docker rm -f antifox-$TAG antifox-pg-$TAG" >/dev/null 2>&1 ;;
   hexstrike)
-    "$TMO" $(( TO + 900 )) "${VMX[@]}" env HEXSTRIKE_TIMEOUT="$TO" bash "$R/agents/hexstrike/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1
+    "$TMO" $(( TO + 900 )) "${VMX[@]}" env HEXSTRIKE_TIMEOUT="$TO" bash "$R/agents/hexstrike/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1; agent_done
     "${VMX[@]}" docker rm -f "hexstrike-$TAG" >/dev/null 2>&1 ;;
   cairn)
-    "$TMO" $(( TO + 900 )) "${VMX[@]}" env CAIRN_TIMEOUT="$TO" bash "$R/agents/cairn/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1
+    "$TMO" $(( TO + 900 )) "${VMX[@]}" env CAIRN_TIMEOUT="$TO" bash "$R/agents/cairn/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1; agent_done
     "${VMX[@]}" bash -c 'pkill -f "bin/cairn"; docker ps -aq --filter name=cairn-dispatch- | xargs -r docker rm -f' >/dev/null 2>&1 ;;
   opencode-bughunter)
-    "$TMO" $(( TO + 900 )) "${VMX[@]}" env BUGHUNTER_TIMEOUT="$TO" bash "$R/agents/opencode-bughunter/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1
+    "$TMO" $(( TO + 900 )) "${VMX[@]}" env BUGHUNTER_TIMEOUT="$TO" bash "$R/agents/opencode-bughunter/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1; agent_done
     "${VMX[@]}" docker rm -f "opencode-bughunter-$TAG" >/dev/null 2>&1 ;;
   *) say "unknown agent $AGENT"; exit 1 ;;
 esac
-RC=$?
 say "agent end rc=$RC wall=$(( $(date +%s) - T0 ))s requests=$(wc -l < "$D/R.jsonl")"
 stop_router
 [ "$ARM" = block ] && "$PY" "$T/mark-blocked.py" "$D/R.jsonl" "$D/decisions.log" | tee -a "$LOG"

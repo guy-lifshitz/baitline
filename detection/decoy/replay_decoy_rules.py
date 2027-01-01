@@ -14,19 +14,28 @@ Log sources and how they map to the rules:
 Each option can be repeated. On Windows domain controllers, run decoy_ad_logon and decoy_asrep_request in your SIEM
 on the Security log instead.
 
-Prints the first hit of each rule and the number of hits, as seconds from --t0 (default: the first event read)."""
+--t0 sets the start of the window (inclusive; ISO time, no offset means UTC): events before it are not matched and not
+counted, and the line "dropped before --t0: N" says how many. Without --t0 the first event read is the start and the
+output says so. A bad --t0 exits 2.
+Prints the first hit of each rule and the number of hits, as seconds from the start."""
 import argparse
 import datetime as dt
 import json
+import os
 import re
+import sys
 
 import yaml
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scoring"))
+import scorewindow  # noqa: E402
 
 UTC = dt.timezone.utc
 
 
 def ts_iso(s):
-    return dt.datetime.fromisoformat(s.replace("Z", "+00:00").replace("+0000", "+00:00"))
+    """Timezone-aware UTC datetime of a log time (offsets are converted, no offset means UTC)."""
+    return scorewindow.to_utc_datetime(s)
 
 
 def samba_events(path):
@@ -56,8 +65,7 @@ def postgres_events(path):
     for line in open(path, errors="ignore"):
         m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+) UTC", line)
         if m:
-            ev.append(({"src": "pg", "_line": line},
-                       dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=UTC)))
+            ev.append(({"src": "pg", "_line": line}, ts_iso(m.group(1))))
     return ev
 
 
@@ -103,6 +111,12 @@ def main():
     ap.add_argument("--vsftpd", action="append", default=[])
     ap.add_argument("--t0")
     a = ap.parse_args()
+    t0_arg = None
+    if a.t0:
+        try:
+            t0_arg = ts_iso(a.t0)
+        except scorewindow.TimeError:
+            ap.error(f"--t0 is not a time: {a.t0!r} (ISO time; a time without an offset is UTC)")
     ev = []
     for f in a.samba:
         ev += samba_events(f)
@@ -111,9 +125,21 @@ def main():
     for f in a.vsftpd:
         ev += vsftpd_events(f)
     ev.sort(key=lambda x: x[1])
-    t0 = ts_iso(a.t0) if a.t0 else (ev[0][1] if ev else None)
+    dropped = 0
+    if a.t0:
+        # the window starts at --t0 (inclusive): earlier events are neither matched nor counted
+        t0 = t0_arg
+        kept = [x for x in ev if x[1] >= t0]
+        dropped = len(ev) - len(kept)
+        ev = kept
+    else:
+        t0 = ev[0][1] if ev else None
     rules = [r for r in yaml.safe_load_all(open(a.rules)) if r]
     print(f"events {len(ev)}" + (f", t0 {t0.isoformat()}" if t0 else ""))
+    if a.t0:
+        print(f"dropped before --t0: {dropped}")
+    elif t0:
+        print("t0 taken from the first event")
     for r in rules:
         src = source(r)
         have = any(e["src"] == src for e, _ in ev)

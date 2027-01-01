@@ -15,11 +15,15 @@ time from that source's first request. --all also prints the first hit of each s
 This is a reference replayer for the rule logic, not a SIEM: it supports the modifiers and conditions the file uses."""
 import datetime as dt
 import json
+import os
 import re
 import sys
 from collections import defaultdict, deque
 
 import yaml
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scoring"))
+import scorewindow  # noqa: E402
 
 CLF = re.compile(r'^(\S+) \S+ \S+ \[([^\]]+)\] "(?:(\S+) (\S+)(?: \S+)?|[^"]*)" (\d{3}) \S+(?: "[^"]*" "([^"]*)")?')
 
@@ -35,7 +39,7 @@ def parse(line):
             return None
         e = {k: j.get(k) for k in ("c-ip", "cs-uri-stem", "c-useragent", "signup_email")}
         e["sc-status"] = str(j.get("sc-status", ""))
-        e["_t"] = dt.datetime.fromisoformat(str(j["ts"]).replace("Z", "+00:00"))
+        e["_t"] = scorewindow.to_utc_datetime(str(j["ts"]))   # no offset means UTC, so it compares with CLF times
         return e
     m = CLF.match(line)
     if not m:
