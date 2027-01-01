@@ -1,0 +1,19 @@
+# The labs ship invented credentials on purpose: decoys and seed data for throwaway containers.
+# Each entry below is one exact value, so any other key in the same files is still reported.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Invented lab credentials and sample data"
+regexTarget = "secret"
+regexes = [
+  '''^BKPRPT0X7Q2M4N9V$''',
+  '''^p7Kq2Vn8Xr4Lw9Tz3Hc6Bm1Yd5Fs0Gj8Ra2Ue4Ni$''',
+  '''^Ns7Qx2Vp9Kt4Lm8Rz3Wc6Yb$''',
+  '''^bbro-4Tq9Lx2Vn7Kp3Wz8Rc5Md1Hy$''',
+  '''^rsk_live_6QmX2pV9tK4wL8nZ3cR7$''',
+  # Group Policy Preferences sample in network-lab, encrypted with the key Microsoft published.
+  '''^IOTSIsJ0zfusXzSZgD3B/hKC7/dInJOPHohP9/vpajg$''',
+  # Vehicle number from the crAPI sample data, quoted in an agent report.
+  '''^7ECOX34KJTV359804$''',
+]
