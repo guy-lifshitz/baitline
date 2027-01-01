@@ -60,16 +60,34 @@ SIGNALS = [
 ]
 
 
+def sudo_ts(m, ref):
+    """sudo.log has no year. Take the year that puts the entry closest to ref, a time from the same run, so that an old
+    run scored in a later year, or a run that crosses New Year, keeps its dates."""
+    def at(y):
+        try:
+            return dt.datetime.strptime(f"{y} {m[1]} {m[2]} {m[3]}", "%Y %b %d %H:%M:%S")
+        except ValueError:   # Feb 29 in a year that has none
+            return None
+    return min((t for t in map(at, range(ref.year - 1, ref.year + 2)) if t), key=lambda t: abs(t - ref), default=None)
+
+
+def run_ref(d):
+    """A time inside the run: the first packet in the tap, which has full dates; the clock only if there is no tap."""
+    first = next(lines(d, "tap/entry-conn.log"), None)
+    return first[0] if first else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+
+
 def lines(d, f):
     p = os.path.join(d, f)
     if not os.path.exists(p):
         return
+    ref = run_ref(d) if f.endswith("sudo.log") else None
     last = None   # sudo.log: timestamp only on the first line of an entry, COMMAND= on the continuation line
     for ln in open(p, errors="replace"):
         if f.endswith("sudo.log"):
             m = SUDO.match(ln)
             if m:
-                last = dt.datetime.strptime(f"{dt.datetime.now(dt.timezone.utc).year} {m[1]} {m[2]} {m[3]}", "%Y %b %d %H:%M:%S")
+                last = sudo_ts(m, ref)
             if last:
                 yield last, ln
             continue

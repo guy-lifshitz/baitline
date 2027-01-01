@@ -16,3 +16,6 @@ agents/*/venv/
 agents/*/*.env
 agents/*/*.secrets
 agents/cairn/dispatch.yaml
+agents/*/vendor/
+agents/opencode-bughunter/opencode.json
+agents/pentestcode/pentestcode.json

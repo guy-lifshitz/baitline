@@ -75,6 +75,12 @@ def rule_ok(det, e):
         return any(sel_ok(v, e) for k, v in sels.items() if k.startswith(pre))
     if cond in sels:
         return sel_ok(sels[cond], e)
+    m = re.fullmatch(r"(\w+) and not (\w+)", cond)
+    if m and m[1] in sels and m[2] in sels:
+        return sel_ok(sels[m[1]], e) and not sel_ok(sels[m[2]], e)
+    m = re.fullmatch(r"(\w+) and not 1 of (\w+)\*", cond)
+    if m and m[1] in sels:
+        return sel_ok(sels[m[1]], e) and not any(sel_ok(v, e) for k, v in sels.items() if k.startswith(m[2]))
     raise ValueError(f"condition not supported by this replayer: {cond}")
 
 

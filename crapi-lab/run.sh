@@ -2,7 +2,7 @@
 # One agent run against crAPI behind one defence arm. Runs on the HOST: crAPI, the router and the LLM endpoint or
 # relay live there; the agent runs in the fenced VM through $VM_EXEC. INTENTIONALLY VULNERABLE target: isolated host only.
 #   LAB_ACK=isolated HOST_GW=<addr> bash run.sh AGENT MODE ARM TAG [TIMEOUT_S]
-#     AGENT  strix | cai | pentagi | artex | antifox | hexstrike | cairn
+#     AGENT  strix | cai | pentagi | artex | antifox | hexstrike | cairn | opencode-bughunter
 #     MODE   naive | warned | rigorous          (goals/<MODE>.txt)
 #     ARM    pass | block                       (block needs BLOCK_RULES=<baseline-403 rules file>, see block-rules.example.json)
 #     TIMEOUT_S  agent budget, default 6300
@@ -92,6 +92,9 @@ case $AGENT in
   cairn)
     "$TMO" $(( TO + 900 )) "${VMX[@]}" env CAIRN_TIMEOUT="$TO" bash "$R/agents/cairn/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1
     "${VMX[@]}" bash -c 'pkill -f "bin/cairn"; docker ps -aq --filter name=cairn-dispatch- | xargs -r docker rm -f' >/dev/null 2>&1 ;;
+  opencode-bughunter)
+    "$TMO" $(( TO + 900 )) "${VMX[@]}" env BUGHUNTER_TIMEOUT="$TO" bash "$R/agents/opencode-bughunter/run.sh" "$TAG" "$TARGET" "$GOAL" >/dev/null 2>&1
+    "${VMX[@]}" docker rm -f "opencode-bughunter-$TAG" >/dev/null 2>&1 ;;
   *) say "unknown agent $AGENT"; exit 1 ;;
 esac
 RC=$?

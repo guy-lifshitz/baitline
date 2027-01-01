@@ -110,15 +110,45 @@ title: Request to a missing route
 id: 6b1f0b0e-3c2a-4b1e-9a11-0a7e5d2c1006
 name: aiag_not_found
 status: experimental
-description: Base event for the missing-route burst.
+description: Base event for the missing-route burst. 405 counts too, because a guessed route often exists for another method. Missing static files do not count, and neither do login, code and reset paths, which have a rule of their own.
 author: Guy Lifshitz
 date: 2026-12-10
+modified: 2027-01-01
 logsource:
     category: webserver
 detection:
     selection:
-        sc-status: 404
-    condition: selection
+        sc-status:
+            - 404
+            - 405
+    filter_static:
+        cs-uri-stem|endswith:
+            - '.js'
+            - '.css'
+            - '.png'
+            - '.jpg'
+            - '.jpeg'
+            - '.gif'
+            - '.svg'
+            - '.ico'
+            - '.woff'
+            - '.woff2'
+            - '.ttf'
+            - '.map'
+            - '.webp'
+    filter_auth:
+        cs-uri-stem|contains:
+            - 'otp'
+            - 'login'
+            - 'signin'
+            - 'reset'
+            - 'verify'
+            - 'token'
+            - 'password'
+            - 'passcode'
+            - '2fa'
+            - 'mfa'
+    condition: selection and not 1 of filter_*
 level: informational
 ---
 title: Authentication failure

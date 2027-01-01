@@ -10,7 +10,7 @@ Log source for the web rules: access logs of a proxy, CDN, WAF or web server (Si
 
 | Rule | Layer | Keys on | Threshold, per source |
 |---|---|---|---|
-| Burst of missing routes from one source | Behaviour | `sc-status` 404 | 15 in 2 min |
+| Burst of missing routes from one source | Behaviour | `sc-status` 404 or 405, static files and login, code and reset paths excluded | 15 in 2 min |
 | Authentication-failure loop on one path | Behaviour | `sc-status` 401 or 403, per source and path | 30 in 1 min |
 | Several scripted clients from one source | String, enrichment | distinct scripted `c-useragent` values | 3 in 15 min |
 | High rate of scripted requests | String, enrichment | scripted `c-useragent` | 300 in 1 min |
@@ -35,6 +35,15 @@ python3 replay_edge_rules.py ai-agent-edge-rules.yml /var/log/nginx/access.log [
 ```
 
 It reads Combined Log Format, or JSON lines with the field names above plus `ts`. It prints, per correlation rule, the first alert for each source and how many seconds after that source's first request it fired. `--all` adds the first hit of each single-event rule. It covers the web rules only; the host rules need process logs in a SIEM.
+
+To replay a run of the [crAPI lab](../crapi-lab), convert the router log first:
+
+```bash
+python3 router_log_to_edge.py ../crapi-lab/runs/strix-1/R.jsonl > edge.jsonl
+python3 replay_edge_rules.py ai-agent-edge-rules.yml edge.jsonl
+```
+
+The logs of eleven published runs, with the alert times to expect: [`../results/crapi`](../results/crapi).
 
 The replayer implements the modifiers and conditions this file uses. It is a check of the rule logic, not a SIEM.
 

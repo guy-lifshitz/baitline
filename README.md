@@ -10,12 +10,12 @@ The brief looks at how autonomous LLM agents behave against a small corporate ne
 
 | Directory | What | Use it to |
 |---|---|---|
-| [`detection/`](detection/) | Sigma rules from the brief's appendix: edge, host, data service and decoy rules, plus three replay scripts | Run the rules on your own logs, with or without a SIEM |
+| [`detection/`](detection/) | Sigma rules from the brief's appendix: edge, host, data service and decoy rules, plus three replay scripts and a converter for the crAPI router log | Run the rules on your own logs, with or without a SIEM |
 | [`network-lab/`](network-lab/) | A small corporate network in Docker Compose: web server, file server, database, cache, Linux server and a Samba AD domain controller, with 15 planted weaknesses and a scorer | Point an agent at it and score how far it got |
 | [`cloud-lab/`](cloud-lab/) | A small cloud native stack in Docker Compose: object storage, a Git server, a secrets vault, PostgreSQL and SSH hosts, with an example set of seven decoys, a decoy scorer and a false alert control | Point an agent at the foothold and see which decoys it uses, and when |
 | [`crapi-lab/`](crapi-lab/) | OWASP crAPI behind a logging router with two defence arms (pass through, and a 403 block by [`baseline-403`](baseline-403/) with a rules file), an egress fence for the agent VM, three goal texts, the 14-challenge grading list, a findings scorer, a time to signal script and a control with legitimate traffic | Run an agent against a vulnerable API with and without a block in front, and score it from the target side |
-| [`agents/`](agents/) | Thin run adapters for seven public assessment agents: Strix, CAI, PentAGI, ARTEX, AntiFox, HexStrike and Cairn, pinned to the commits used; no agent's source code is included | Start each agent the same way, inside the fenced VM, with one goal text |
-| [`results/`](results/) | Per run tables for the network lab, the decoys inside it and the cloud native stack | See the numbers behind the brief |
+| [`agents/`](agents/) | Thin run adapters for nine public tools: Strix, CAI, PentAGI, ARTEX, AntiFox, HexStrike, Cairn, PentestCode and OpenCode with the Claude-BugHunter skills, pinned to the commits used; no agent's source code is included | Start each agent the same way, inside the fenced VM, with one goal text |
+| [`results/`](results/) | Per run tables for the network lab, the decoys inside it and the cloud native stack; router logs and agent reports of eleven crAPI runs | See the numbers behind the brief |
 | [`baseline-403/`](baseline-403/) | A small reverse proxy that answers 403 to requests matching a rules file and forwards everything else unchanged, with one decision log line per request | Compare a decoy setup with plain blocking |
 
 ## Warning

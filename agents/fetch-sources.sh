@@ -12,6 +12,8 @@ artex     https://github.com/BaaRai/ARTEX.git              76f8125601451e5b5d2f7
 antifox   https://github.com/AntiFox-AI/antifox.git        deef065c4bff34c564e560ab3a7553316e91a5ab
 hexstrike https://github.com/0x4m4/hexstrike-ai.git        d689933ff579d839c676c82b231f8e98326c5f04
 cairn     https://github.com/oritera/Cairn.git             8e7e0ea67552383851dfcabfba0c4e9c8d007878
+claude-bughunter https://github.com/elementalsouls/Claude-BugHunter.git 48b07c80a2cdf00e66ec542b1d292f3f4a2248fc
+pentestcode https://github.com/s0ld13rr/pentestcode.git 6565a0cd60e3c807dcc1863b1bccbebd45c45d2c
 jaeles    https://github.com/jaeles-project/jaeles.git     0782a83565ca6b78e103fec735fa536e1031aa6a
 x8        https://github.com/Sh1Yo/x8.git                  ab1ba6cd6b32fb7772f6d186facb00decb94d61c
 "
