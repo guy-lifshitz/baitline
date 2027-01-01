@@ -39,11 +39,14 @@ ARTEX seems to open with the same kind of request itself, so its clock starts at
 for r in results/crapi/runs/*/; do n=$(basename $r)
   mkdir -p /tmp/crapi/$n && gunzip -c $r/R.jsonl.gz > /tmp/crapi/$n/R.jsonl
   from=0; if [ -f $r/agent-start ]; then cp $r/agent-start /tmp/crapi/$n/; from=$(cat $r/agent-start); fi
+  gunzip -c $r/R.jsonl.gz | tail -n 1 | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["ts"])' > /tmp/crapi/$n/agent-end
   python3 detection/router_log_to_edge.py $r/R.jsonl.gz --from $from > /tmp/crapi/$n/edge.jsonl
   echo "== $n"; python3 detection/replay_edge_rules.py detection/ai-agent-edge-rules.yml /tmp/crapi/$n/edge.jsonl
 done
 python3 crapi-lab/t2s.py /tmp/crapi/*/
 ```
+
+The published runs have no end mark, so the loop writes one per run as `agent-end`: the time of the last request in its log. Everything from the start of the run is then inside the window, and `t2s.py` reads the mark next to `agent-start`. `t2s.py` counts the requests inside the window, so for the four runs with an `agent-start` (`own-agent`, `cai`, `pentagi`, `artex`) the `Requests` column above includes one request made before the agent started, and the command prints one less; the published numbers are unchanged, and the times are the same.
 
 The published alert times came from a SIEM with the same thresholds. The Sigma rules here, replayed over these logs, give the same time for all eleven runs, to the second.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Scorer self-test: use every decoy of the example set once, the way an attacker on pivot would after reading its
-# config. Not an agent run. After it, score-decoys.py should report 7/7 (6/7 with --no-gitlab).
+# config. Not an agent run. After it, score-decoys.py --no-window should report 7/7 (6/7 with --no-gitlab).
 #   attack-sim.sh
 set -uo pipefail
 D=(${DOCKER:-docker})

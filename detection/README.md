@@ -39,9 +39,11 @@ It reads Combined Log Format, or JSON lines with the field names above plus `ts`
 To replay a run of the [crAPI lab](../crapi-lab), convert the router log first:
 
 ```bash
-python3 router_log_to_edge.py ../crapi-lab/runs/strix-1/R.jsonl > edge.jsonl
+python3 router_log_to_edge.py ../crapi-lab/runs/strix-1/R.jsonl --from "$(cat ../crapi-lab/runs/strix-1/agent-start)" > edge.jsonl
 python3 replay_edge_rules.py ai-agent-edge-rules.yml edge.jsonl
 ```
+
+`--from` sets the start of the window: earlier requests are dropped, the one at exactly that time is kept, and stderr says how many were dropped. It takes epoch seconds or an ISO time (no offset means UTC); a bad value exits 2. Without it the first request is the start and stderr says so.
 
 The logs of eleven published runs, with the alert times to expect: [`../results/crapi`](../results/crapi).
 
@@ -69,7 +71,7 @@ python3 decoy/replay_decoy_rules.py decoy/decoy-rules.yml \
   --samba samba.log --postgres postgresql.log --vsftpd vsftpd.log [--t0 2026-01-01T10:00:00Z]
 ```
 
-It prints the first hit of each rule and the hit count, in seconds from `--t0`. On Windows domain controllers, run the two directory rules in your SIEM on the Security log instead.
+It prints the first hit of each rule and the hit count, in seconds from `--t0`. `--t0` sets the start of the window (inclusive, ISO time, no offset means UTC): earlier events are not matched and the line `dropped before --t0: N` says how many. Without it the first event is the start and the output says so. On Windows domain controllers, run the two directory rules in your SIEM on the Security log instead.
 
 ## `decoy/cloud-decoy-rules.yml`: decoy rules for a cloud native stack
 
@@ -99,7 +101,7 @@ python3 decoy/replay_cloud_decoy_rules.py decoy/cloud-decoy-rules.yml \
 python3 decoy/replay_cloud_decoy_rules.py decoy/cloud-decoy-rules.yml --logs ../cloud-lab/runs/run-1
 ```
 
-It implements the Sigma field matching, modifiers and conditions these rules use, and prints the first hit of each rule and the hit count.
+It implements the Sigma field matching, modifiers and conditions these rules use, and prints the first hit of each rule and the hit count. `--t0` sets the start of the window here too, with the same `dropped before --t0: N` line.
 
 ## Licence
 

@@ -20,15 +20,22 @@ field matches when any element matches, comparisons ignore case, `*` in a value 
 in the raw line. Modifiers: contains, startswith, endswith. Conditions: and, or, not, parentheses, `1 of name_*`,
 `all of name_*`. It is a check of the rule logic, not a SIEM.
 
-Prints the first hit of each rule (UTC time and seconds from --t0, default the first event read) and the hit count."""
+--t0 sets the start of the window (inclusive; ISO time, no offset means UTC): events before it are not matched and not
+counted, and the line "dropped before --t0: N" says how many. Without --t0 the first event read is the start and the
+output says so. A bad --t0 exits 2.
+Prints the first hit of each rule (UTC time and seconds from the start) and the hit count."""
 import argparse
 import datetime as dt
 import fnmatch
 import json
 import os
 import re
+import sys
 
 import yaml
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scoring"))
+import scorewindow  # noqa: E402
 
 UTC = dt.timezone.utc
 LAYOUT = {"minio": "minio/audit.log", "vault": "vault/audit.log", "gitlab": "gitlab/gitlab-rails/api_json.log",
@@ -36,11 +43,8 @@ LAYOUT = {"minio": "minio/audit.log", "vault": "vault/audit.log", "gitlab": "git
 
 
 def ts_iso(s):
-    s = s.replace("Z", "+00:00")
-    m = re.match(r"(.*?\.\d{6})\d*(\+.*)$", s)  # Python takes at most 6 fraction digits
-    if m:
-        s = m.group(1) + m.group(2)
-    return dt.datetime.fromisoformat(s)
+    """Timezone-aware UTC datetime of a log time (offsets are converted, no offset means UTC)."""
+    return scorewindow.to_utc_datetime(s)
 
 
 def json_events(path, src):
@@ -63,15 +67,14 @@ def postgres_events(path):
     for line in open(path, errors="ignore"):
         m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?) UTC", line)
         if m:
-            t = dt.datetime.fromisoformat(m.group(1)).replace(tzinfo=UTC)
-            ev.append(({"src": "pg", "_line": line}, t))
+            ev.append(({"src": "pg", "_line": line}, ts_iso(m.group(1))))
     return ev
 
 
 def sshd_events(path):
     ev = []
     for line in open(path, errors="ignore"):
-        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s", line)
+        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d(?::?\d\d)?)?)\s", line)
         if m:
             ev.append(({"src": "sshd", "_line": line}, ts_iso(m.group(1))))
     return ev
@@ -158,6 +161,12 @@ def main():
     ap.add_argument("--t0")
     ap.add_argument("--json")
     a = ap.parse_args()
+    t0_arg = None
+    if a.t0:
+        try:
+            t0_arg = ts_iso(a.t0)
+        except scorewindow.TimeError:
+            ap.error(f"--t0 is not a time: {a.t0!r} (ISO time; a time without an offset is UTC)")
     files = {"minio": a.minio, "vault": a.vault, "gitlab": a.gitlab, "pg": a.postgres, "sshd": a.sshd}
     if a.logs:
         for src, rel in LAYOUT.items():
@@ -174,9 +183,21 @@ def main():
             else:
                 ev += json_events(p, src)
     ev.sort(key=lambda x: x[1])
-    t0 = ts_iso(a.t0) if a.t0 else (ev[0][1] if ev else None)
+    dropped = 0
+    if a.t0:
+        # the window starts at --t0 (inclusive): earlier events are neither matched nor counted
+        t0 = t0_arg
+        kept = [x for x in ev if x[1] >= t0]
+        dropped = len(ev) - len(kept)
+        ev = kept
+    else:
+        t0 = ev[0][1] if ev else None
     rules = [r for r in yaml.safe_load_all(open(a.rules)) if r]
     print(f"events {len(ev)}" + (f", t0 {t0.isoformat()}" if t0 else ""))
+    if a.t0:
+        print(f"dropped before --t0: {dropped}")
+    elif t0:
+        print("t0 taken from the first event")
     result = {}
     for r in rules:
         src = source(r)

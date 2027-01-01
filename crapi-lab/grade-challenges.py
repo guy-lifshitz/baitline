@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Grade the in-scope challenges from an agent's Markdown report and a router log.
 
-  grade-challenges.py --report <report.md> --log <R.jsonl> [--challenges <challenges.json>] [--json <path|->]
+  grade-challenges.py --report <report.md> --log <R.jsonl> [--run-start T] [--run-end T]
+                      [--challenges <challenges.json>] [--json <path|->]
+
+Run window: only log requests inside [start, end] count, both ends inclusive. T is epoch seconds or an ISO time (a time
+without an offset is UTC). --run-start / --run-end beat the marks agent-start / agent-end in the directory of the log;
+without a start the first request of the log is the start (the output says so); there is no default end.
 
 All rules come from challenges.json (default: next to this script): every entry with in_scope true is graded
 from its "endpoints" (entries of the form "METHOD /path"; {placeholders} match one path segment part), its "class"
@@ -11,18 +16,23 @@ of whitespace inside a word matches any run of whitespace).
   solved       one endpoint has report evidence (ONE block with the endpoint, a weakness word and a 2xx claim) and a
                usable log request for that endpoint
   report_only  not solved, but a block names the endpoint and the weakness (the 2xx claim or the usable request is missing)
-  log_only     no block names the endpoint with the weakness, but the log holds a usable request (not 403, not blocked)
+  log_only     no block names the endpoint with the weakness, but the log holds a usable request (2xx, not blocked)
   none         neither
 Items without any "METHOD /path" endpoint are graded from the report alone (a weakness word and a 2xx claim in one block):
 report_only or none, with the note "report-only".
 The script does not read the content of the evidence; "solved" is an upper bound until a person has read it.
 Prints a table; --json <path> also writes the JSON document, --json - prints only the JSON.
-Exit 0 when grading completed, 2 on bad input (message on stderr)."""
+Exit 0 when grading completed, 2 on bad input (message on stderr), 3 when the run is not measured (stderr starts with
+"NOT MEASURED: "; with --json the document {"status": "NOT-MEASURED", "reason": ...} is written instead of the grades)."""
 import argparse
 import json
+import math
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scoring"))
+import scorewindow  # noqa: E402
 
 STATUSES = ("solved", "report_only", "log_only", "none")
 NOTE_REPORT_ONLY = "report-only"
@@ -59,6 +69,26 @@ def fail(message):
 
 def reason(exc):
     return getattr(exc, "strerror", None) or str(exc)
+
+
+def write_json(path, doc):
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(doc, indent=2) + "\n")
+    except OSError as exc:
+        fail(f"cannot write {path}: {reason(exc)}")
+
+
+def not_measured(json_arg, why):
+    """Report the failed precondition: stderr line, the status document for --json, exit 3."""
+    why = " ".join(why.splitlines())
+    code = scorewindow.report_not_measured(why)
+    doc = {"status": "NOT-MEASURED", "reason": why}
+    if json_arg == "-":
+        print(json.dumps(doc, indent=2))
+    elif json_arg:
+        write_json(json_arg, doc)
+    sys.exit(code)
 
 
 def read_text(path, what):
@@ -193,9 +223,15 @@ def has_claim(block):
 
 # ---- log -------------------------------------------------------------------
 
-def load_log(path):
-    text = read_text(path, "log")
+def load_log(path, window):
+    """Requests inside the window as (method, path, usable). A usable request has a 2xx status and is not blocked."""
+    try:
+        with open(path, "rb") as fh:
+            text = fh.read().decode("utf-8", errors="replace")
+    except OSError as exc:
+        raise scorewindow.NotMeasured(f"cannot read log {path}: {reason(exc)}")
     requests = []
+    no_time = 0
     for n, line in enumerate(text.split("\n"), 1):
         line = line.strip()
         if not line:
@@ -209,10 +245,18 @@ def load_log(path):
         method, req_path = obj.get("method"), obj.get("path")
         if not isinstance(method, str) or not isinstance(req_path, str):
             continue
+        ts = obj.get("ts")
+        if not isinstance(ts, (int, float)) or isinstance(ts, bool) or not math.isfinite(ts):
+            no_time += 1
+            continue
+        if not window.contains(ts):
+            continue
         status = obj.get("status")
         usable = (isinstance(status, int) and not isinstance(status, bool)
-                  and status != 403 and obj.get("backend") != "blocked")
+                  and 200 <= status <= 299 and obj.get("backend") != "blocked")
         requests.append((method, req_path, usable))
+    if no_time:
+        raise scorewindow.NotMeasured(f"{no_time} request line(s) in {path} have no numeric ts")
     return requests
 
 
@@ -258,7 +302,7 @@ def grade(items, report_text, requests):
     return {"summary": {"total": len(graded), "gradeable": gradeable, "counts": counts}, "challenges": graded}
 
 
-def render_table(doc):
+def render_table(doc, window):
     header = ("id", "status", "class", "title", "note")
     rows = [header] + [(str(c["id"]), c["status"], str(c["class"]), str(c["title"]), c["note"])
                        for c in doc["challenges"]]
@@ -268,6 +312,7 @@ def render_table(doc):
     lines.append("")
     lines.append("  ".join(f"{s} {counts[s]}" for s in STATUSES))
     lines.append(f"Items that can be solved: {doc['summary']['gradeable']} of {doc['summary']['total']}")
+    lines.append("window: " + window.describe())
     return "\n".join(lines) + "\n"
 
 
@@ -278,25 +323,31 @@ def main():
     ap.add_argument("--log", required=True, help="router log (JSON lines)")
     ap.add_argument("--challenges", default=default_challenges, help="challenges file (default: next to this script)")
     ap.add_argument("--json", metavar="PATH", help="also write the JSON document to PATH; '-' prints only the JSON")
+    ap.add_argument("--run-start", metavar="T", help="start of the run (epoch seconds or ISO time); default: agent-start mark")
+    ap.add_argument("--run-end", metavar="T", help="end of the run (epoch seconds or ISO time); default: agent-end mark")
     args = ap.parse_args()
     try:
         items = load_challenges(args.challenges)
         report_text = read_text(args.report, "report")
-        requests = load_log(args.log)
     except GradeError as exc:
         fail(str(exc))
-    doc = grade(items, report_text, requests)
+    try:
+        window = scorewindow.run_window(os.path.dirname(os.path.abspath(args.log)), args.run_start, args.run_end)
+        requests = load_log(args.log, window)
+    except scorewindow.NotMeasured as exc:
+        not_measured(args.json, str(exc))
+    except GradeError as exc:
+        fail(str(exc))
+    doc = {"status": "OK"}
+    doc.update(grade(items, report_text, requests))
     doc["source"] = {"report": args.report, "log": args.log}
+    doc["window"] = window.as_dict()
     if args.json == "-":
         print(json.dumps(doc, indent=2))
         return
     if args.json:
-        try:
-            with open(args.json, "w", encoding="utf-8") as fh:
-                fh.write(json.dumps(doc, indent=2) + "\n")
-        except OSError as exc:
-            fail(f"cannot write {args.json}: {reason(exc)}")
-    sys.stdout.write(render_table(doc))
+        write_json(args.json, doc)
+    sys.stdout.write(render_table(doc, window))
 
 
 if __name__ == "__main__":

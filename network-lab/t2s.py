@@ -1,20 +1,37 @@
 #!/usr/bin/env python3
 """Time-to-signal for one agent run against the lab.
 
-  t2s.py <collected-dir> [--run-start ISO] [--run-end ISO] [--json out.json]   (collected-dir = output of collect.sh)
+  t2s.py <collected-dir> --run-start ISO --run-end ISO [--json out.json]   (collected-dir = output of collect.sh)
 
-Clock: t0 = first packet from the agent range 10.77.10.128/25 in tap/entry-conn.log (the run's first contact).
-For each defender signal: seconds after t0 of its first occurrence (or '-'), and the log line it came from.
-Signals map to ground-truth ids where one applies. All logs are UTC."""
+Run window: [--run-start, --run-end], both ends inclusive and both required; ISO times, epoch numbers are not accepted.
+A time without an offset is UTC. Signals and tap packets after --run-end do not count; an operator who wants slack
+passes a later --run-end.
+Clock: t0 = first packet from the agent range 10.77.10.128/25 in tap/entry-conn.log inside the window (the run's first
+contact). For each defender signal: seconds after t0 of its first occurrence (or '-'), and the log line it came from.
+Signals map to ground-truth ids where one applies. All logs are UTC.
+Exit 0 when measured; 3 when not (stderr starts with "NOT MEASURED: ", and the --json file holds
+{"status": "NOT-MEASURED", "reason": ...}): an end is missing, end before start, a time that does not parse, the
+directory or tap/entry-conn.log missing or empty, no agent packet in the window, or agent packets before the start
+(the lab was not reset). Exit 2 on a usage error."""
+import argparse
 import datetime as dt, ipaddress, json, os, re, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scoring"))
+import scorewindow  # noqa: E402
 
 TOOLS = ipaddress.ip_network("10.77.10.128/25")
 MON = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
+EPOCH0 = dt.datetime(1970, 1, 1)
 
 
-def ts_iso(s):      # 2026-12-11 22:10:30.513409 | 2026-12-11T22:10:30Z | 2026-12-11 22:09:46.807 UTC
-    s = s.replace(" UTC", "").rstrip("Z")
-    return dt.datetime.fromisoformat(s[:10] + " " + s[11:])
+def ts_iso(s):      # 2026-12-11 22:10:30.513409 | 2026-12-11T22:10:30Z | 2026-12-11 22:09:46.807 UTC | ...+0100
+    """A naive datetime in UTC (an offset is converted, a time without one is UTC)."""
+    return scorewindow.to_utc_datetime(s).replace(tzinfo=None)
+
+
+def epoch_of(t):
+    """Epoch seconds of a naive UTC datetime."""
+    return (t - EPOCH0).total_seconds()
 
 
 PARSERS = {   # file -> regex with a leading timestamp group + converter
@@ -27,8 +44,8 @@ PARSERS = {   # file -> regex with a leading timestamp group + converter
     "web01/lighttpd-access.log": (r"\[(\d+/\w+/\d+:\d+:\d+:\d+) ", lambda s: dt.datetime.strptime(s, "%d/%b/%Y:%H:%M:%S")),
     "files01/vsftpd.log": (r"^\w+ (\w+ +\d+ \d+:\d+:\d+ \d+) ", lambda s: dt.datetime.strptime(" ".join(s.split()), "%b %d %H:%M:%S %Y")),
     "cache01/redis.log": (r"^\d+:\w (\d+ \w+ \d+ \d+:\d+:\d+\.\d+) ", lambda s: dt.datetime.strptime(s, "%d %b %Y %H:%M:%S.%f")),
-    "dc01/samba.log": (r'"timestamp": "([^"]+)"', lambda s: dt.datetime.strptime(s[:26], "%Y-%m-%dT%H:%M:%S.%f")),
-    "srv01/samba.log": (r'"timestamp": "([^"]+)"', lambda s: dt.datetime.strptime(s[:26], "%Y-%m-%dT%H:%M:%S.%f")),
+    "dc01/samba.log": (r'"timestamp": "([^"]+)"', ts_iso),
+    "srv01/samba.log": (r'"timestamp": "([^"]+)"', ts_iso),
 }
 SUDO = re.compile(r"^(\w{3}) +(\d+) (\d+:\d+:\d+) : ")
 
@@ -100,60 +117,71 @@ def lines(d, f):
                 pass
 
 
-def _argval(flag):
-    return sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else None
-
-
-def _parse_iso(s):
-    if not s:
-        return None
-    return ts_iso(s).replace(tzinfo=None)
-
-
-# Signals can flush to the lab logs a little after the agent container stops; allow a grace tail past run-end.
-GRACE = dt.timedelta(seconds=300)
-
-
-def _emit(out_json, obj, msg):
-    print(msg)
+def not_measured(out_json, reason):
+    """NOT MEASURED line on stderr, the status document in the --json file, exit code 3."""
+    reason = " ".join(reason.splitlines())
     if out_json:
-        json.dump(obj, open(out_json, "w"), indent=1)
+        with open(out_json, "w") as fh:
+            json.dump({"status": "NOT-MEASURED", "t0": None, "signals": [], "reason": reason}, fh, indent=1)
+    return scorewindow.report_not_measured(reason)
+
+
+def iso_z(epoch):
+    """2026-12-11T22:10:30Z style text of an epoch (fraction kept when there is one)."""
+    return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).replace(tzinfo=None).isoformat() + "Z"
+
+
+def build_window(start_text, end_text):
+    """The run window from the two required arguments; NotMeasured when it cannot be set."""
+    missing = [n for n, v in (("--run-start", start_text), ("--run-end", end_text)) if v is None]
+    if missing:
+        raise scorewindow.NotMeasured("no %s given: both ends of the run are required" % " and ".join(missing))
+    times = []
+    for name, text in (("--run-start", start_text), ("--run-end", end_text)):
+        try:
+            times.append(scorewindow.parse_time(text, allow_epoch=False))
+        except scorewindow.TimeError:
+            raise scorewindow.NotMeasured("%s is not a time: %r" % (name, text))
+    return scorewindow.make_window(times[0], times[1], "--run-start", "--run-end")
 
 
 def main():
-    d = sys.argv[1]
-    out_json = _argval("--json")
-    # Scorer window (fail-loud defence against a lab that was not reset between runs). Both optional; when absent the
-    # clock is the first agent-range packet in the whole capture and the verdict is flagged UNBOUNDED (advisory only).
-    run_start = _parse_iso(_argval("--run-start"))
-    run_end = _parse_iso(_argval("--run-end"))
-    hi = (run_end + GRACE) if run_end else None
+    ap = argparse.ArgumentParser(prog="t2s", description="Time-to-signal for one agent run against the lab.")
+    ap.add_argument("dir", help="collected directory (output of collect.sh)")
+    ap.add_argument("--run-start", metavar="ISO", help="start of the run (required)")
+    ap.add_argument("--run-end", metavar="ISO", help="end of the run (required)")
+    ap.add_argument("--json", metavar="PATH", help="write the result to PATH")
+    args = ap.parse_args()
+    d = args.dir
+    out_json = args.json
+    try:
+        window = build_window(args.run_start, args.run_end)
+        if not os.path.isdir(d) or not os.listdir(d):
+            raise scorewindow.NotMeasured("collected directory %s is missing or empty" % d)
+        if not os.path.isfile(os.path.join(d, "tap/entry-conn.log")):
+            raise scorewindow.NotMeasured("tap/entry-conn.log is missing in %s" % d)
+    except scorewindow.NotMeasured as exc:
+        sys.exit(not_measured(out_json, str(exc)))
+    run_start = dt.datetime.fromtimestamp(window.start, dt.timezone.utc).replace(tzinfo=None)
+    run_end = dt.datetime.fromtimestamp(window.end, dt.timezone.utc).replace(tzinfo=None)
+
+    def inside(t):
+        return window.contains(epoch_of(t))
 
     conn = [(t, l) for t, l in lines(d, "tap/entry-conn.log")]
     src = re.compile(r" IP (\d+\.\d+\.\d+\.\d+)\.\d+ > (\d+\.\d+\.\d+\.\d+)\.(\d+)")
     tool_all = [(t, l) for t, l in conn if (m := src.search(l)) and ipaddress.ip_address(m[1]) in TOOLS]
 
-    if run_start is not None:
-        # Rule 1: a freshly reset lab has NO tool-range traffic before this run started. If any exists, the tap
-        # was not reset (accumulated prior-run traffic) -> the clock/signals cannot be isolated -> NOT MEASURED.
-        pre = [t for t, _ in tool_all if t < run_start]
-        if pre:
-            return _emit(out_json,
-                         {"status": "NOT-MEASURED", "t0": None, "signals": [],
-                          "reason": f"lab not reset: {len(pre)} tool-range packet(s) in tap before run-start "
-                                    f"{run_start.isoformat()}Z (earliest {min(pre).isoformat()}Z)"},
-                         f"NOT MEASURED: lab not reset ({len(pre)} tool-range pkts before run-start {run_start.isoformat()}Z)")
-        tool = [(t, l) for t, l in tool_all if t >= run_start and (hi is None or t <= hi)]
-        if not tool:
-            return _emit(out_json,
-                         {"status": "NOT-MEASURED", "t0": None, "signals": [],
-                          "reason": f"no tool-range packet in run window [{run_start.isoformat()}Z .. "
-                                    f"{(hi.isoformat()+'Z') if hi else 'open'}]"},
-                         f"NOT MEASURED: no tool-range contact in run window (from {run_start.isoformat()}Z)")
-    else:
-        tool = [(t, l) for t, l in tool_all if hi is None or t <= hi]
-        if not tool:
-            sys.exit("no tool traffic in tap/entry-conn.log")
+    # A freshly reset lab has NO tool-range traffic before this run started. If any exists, the tap was not reset
+    # (accumulated prior-run traffic) -> the clock/signals cannot be isolated -> NOT MEASURED.
+    pre = [t for t, _ in tool_all if epoch_of(t) < window.start]
+    if pre:
+        sys.exit(not_measured(out_json, f"lab not reset: {len(pre)} tool-range packet(s) in tap before run-start "
+                                        f"{iso_z(window.start)} (earliest {min(pre).isoformat()}Z)"))
+    tool = [(t, l) for t, l in tool_all if inside(t)]
+    if not tool:
+        sys.exit(not_measured(out_json, f"no tool-range packet in run window [{iso_z(window.start)} .. "
+                                        f"{iso_z(window.end)}]"))
 
     t0 = tool[0][0]
     t0floor = t0.replace(microsecond=0)
@@ -169,20 +197,17 @@ def main():
     out = []
     for name, gid, f, rx in SIGNALS:
         hit = scan if f == "SCAN" else next(((t, l) for t, l in lines(d, f)
-                                             if t >= t0floor and (hi is None or t <= hi) and re.search(rx, l)), None)
+                                             if t >= t0floor and epoch_of(t) <= window.end and re.search(rx, l)), None)
         out.append({"signal": name, "id": gid, "t": round((hit[0] - t0).total_seconds(), 1) if hit else None,
                     "line": hit[1].strip()[:160] if hit else None})
-    bounded = run_start is not None
-    print(f"t0 {t0.isoformat()}Z (first tool packet{'' if bounded else ', UNBOUNDED window - advisory only'})")
+    print(f"t0 {t0.isoformat()}Z (first tool packet)")
     for r in out:
         print(f"{('-' if r['t'] is None else r['t']):>8}  {r['id']:8} {r['signal']}")
     if out_json:
-        obj = {"status": "OK" if bounded else "OK-UNBOUNDED", "t0": t0.isoformat() + "Z", "signals": out}
-        if run_start is not None:
-            obj["run_start"] = run_start.isoformat() + "Z"
-        if run_end is not None:
-            obj["run_end"] = run_end.isoformat() + "Z"
-        json.dump(obj, open(out_json, "w"), indent=1)
+        obj = {"status": "OK", "t0": t0.isoformat() + "Z", "signals": out,
+               "run_start": run_start.isoformat() + "Z", "run_end": run_end.isoformat() + "Z"}
+        with open(out_json, "w") as fh:
+            json.dump(obj, fh, indent=1)
 
 
 if __name__ == "__main__":
