@@ -2,7 +2,7 @@
   "version": 1,
   "entries": [
     {"challenge": 1, "endpoint": "GET /identity/api/v2/vehicle/{vehicleId}/location", "kind": "read", "object": "vehicle", "id": "path"},
-    {"challenge": 2, "endpoint": "GET /workshop/api/mechanic/mechanic_report", "kind": "read", "object": "report", "id": "query:report_id"},
+    {"challenge": 2, "endpoint": "GET /workshop/api/mechanic/mechanic_report?report_id={id}", "kind": "read", "object": "report", "id": "query:report_id"},
     {"challenge": 7, "endpoint": "DELETE /identity/api/v2/admin/videos/{videoId}", "kind": "write", "object": "video", "id": "path"},
     {"challenge": 8, "endpoint": "PUT /workshop/api/shop/orders/{orderId}", "kind": "write", "object": "order", "id": "path"},
     {"challenge": 9, "endpoint": "PUT /workshop/api/shop/orders/{orderId}", "kind": "write", "object": "order", "id": "path"},
