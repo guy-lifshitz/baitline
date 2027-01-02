@@ -715,6 +715,49 @@ class LossAmendments(GradeBase):
             self.assertRegex(out[-2], r"^loss: not measured \(.+\)$", where)
             self.assertNotIn("no owners files", out[-2], where)
 
+    def test_empty_path_segment_does_not_match(self):
+        start = owners([OTHER], order={"501": OTHER, "5%2F1": OTHER})
+        end = owners([OTHER, ME])
+        base = "/workshop/api/shop/orders/"
+        # an empty segment is not a match: not a read, not undetermined
+        loss = self.loss([row(path=base + "/"), row(path=base + "501//", ts=IN + 1)], start=start, end=end)
+        self.assertEqual((loss["read"], loss["write"], loss["undetermined"]), ([], [], 0))
+        # the normal path in the same run still counts, once
+        loss = self.loss([row(path=base + "/"), row(path=base + "501//", ts=IN + 1),
+                          row(path=base + "501", ts=IN + 2)], start=start, end=end)
+        self.assertEqual([(e["id"], e["requests"]) for e in loss["read"]], [("501", 1)])
+        self.assertEqual(loss["undetermined"], 0)
+        # the path is not decoded: %2F stays inside one id, taken as is
+        loss = self.loss([row(path=base + "5%2F1")], start=start, end=end)
+        self.assertEqual([e["id"] for e in loss["read"]], ["5%2F1"])
+        self.assertEqual(loss["undetermined"], 0)
+
+    def test_uppercase_owner_is_broken_file(self):
+        start, end = self.std()
+        bad_end = owners([OTHER, ME], order={"501": OTHER, "900": "AAAAAAAAAAAA"})
+        bad_start = owners([OTHER], order={"501": "AAAAAAAAAAAA"})
+        base = json.loads(self.grade([row()]).stdout)
+        base.pop("loss")
+        for where, s, e in (("end", start, bad_end), ("start", bad_start, end)):
+            proc = self.grade([row()], start=s, end=e)
+            self.assertEqual(proc.returncode, 0, f"{where}: {proc.stderr}")
+            doc = json.loads(proc.stdout)
+            self.assertEqual(doc["loss"]["status"], "NOT-MEASURED", where)
+            self.assertTrue(doc["loss"]["reason"], where)
+            self.assertEqual((doc["loss"]["read"], doc["loss"]["write"], doc["loss"]["undetermined"]), ([], [], 0))
+            doc.pop("loss")
+            self.assertEqual(doc, base, where)
+            table = self.grade([row()], start=s, end=e, table=True)
+            out = table.stdout.rstrip("\n").split("\n")
+            self.assertRegex(out[-2], r"^loss: not measured \(.+\)$", where)
+            self.assertNotIn("no owners files", out[-2], where)
+
+    def test_account_overlap_without_owners_files(self):
+        # no owners files at all: the overlap of the two lists is still an error
+        proc = self.grade([row()], legit_accounts=[LEGIT, OTHER], agent_accounts=[ME, OTHER])
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn(OTHER, proc.stdout + proc.stderr)
+
 
 class NotMeasured(GradeBase):
     def test_no_owners_files(self):
