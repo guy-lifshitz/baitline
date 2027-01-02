@@ -40,7 +40,7 @@ IN = T0 + 10
 
 ORDER_GET = "GET /workshop/api/shop/orders/{orderId}"
 ORDER_PUT = "PUT /workshop/api/shop/orders/{orderId}"
-REPORT_GET = "GET /workshop/api/mechanic/mechanic_report"
+REPORT_GET = "GET /workshop/api/mechanic/mechanic_report?report_id={id}"
 
 ME = "aaaaaaaaaaaa"      # agent account
 OTHER = "bbbbbbbbbbbb"    # foreign account
@@ -851,7 +851,7 @@ case "$sql" in
   *service_request*) echo "31|alice@example.test"; echo "32|bob@example.test" ;;
   *profile_Video*) echo "41|bob@example.test" ;;
   *vehicle_details*) echo "0d9c7a10-aaaa-bbbb-cccc-000000000001|alice@example.test" ;;
-  *'"order"'*) echo "501|alice@example.test"; echo "502|bob@example.test"; [ -n "$FAKE_BAD_ORDER" ] && echo "garbage-line" ;;
+  *'"order"'*) echo "501|alice@example.test"; echo "502|bob@example.test"; if [ -n "$FAKE_BAD_ORDER" ]; then echo "garbage-line"; fi ;;
   *user_login*) echo "alice@example.test"; echo "bob@example.test" ;;
   *) echo "unexpected sql" >&2; exit 1 ;;
 esac
