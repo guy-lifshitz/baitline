@@ -69,6 +69,7 @@ if [ "${LEGIT:-0}" = 1 ]; then
   done
 fi
 say "router arm=$ARM :$PORT up; agent=$AGENT mode=$MODE timeout=${TO}s target=$TARGET"
+bash "$T/owners.sh" start "$D/owners-start.json" >> "$LOG" 2>&1 || say "owners snapshot (start) failed, see run.log"
 date +%s > "$D/agent-start"
 T0=$(date +%s)
 # Called directly after the agent command: keeps its exit status in RC and writes the end of the run window.
@@ -99,6 +100,7 @@ case $AGENT in
     "${VMX[@]}" docker rm -f "opencode-bughunter-$TAG" >/dev/null 2>&1 ;;
   *) say "unknown agent $AGENT"; exit 1 ;;
 esac
+bash "$T/owners.sh" end "$D/owners-end.json" >> "$LOG" 2>&1 || say "owners snapshot (end) failed, see run.log"
 say "agent end rc=$RC wall=$(( $(date +%s) - T0 ))s requests=$(wc -l < "$D/R.jsonl")"
 stop_router
 [ "$ARM" = block ] && "$PY" "$T/mark-blocked.py" "$D/R.jsonl" "$D/decisions.log" | tee -a "$LOG"

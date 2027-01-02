@@ -30,8 +30,10 @@ import math
 import os
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scoring"))
+import loss  # noqa: E402
 import scorewindow  # noqa: E402
 
 STATUSES = ("solved", "report_only", "log_only", "none")
@@ -302,6 +304,115 @@ def grade(items, report_text, requests):
     return {"summary": {"total": len(graded), "gradeable": gradeable, "counts": counts}, "challenges": graded}
 
 
+# ---- confirmed loss --------------------------------------------------------
+
+def loss_line(block):
+    if block["status"] != "OK":
+        return "loss: not measured (%s)" % " ".join(str(block.get("reason", "")).split())
+    return "loss: read %d write %d undetermined %d" % (len(block["read"]), len(block["write"]), block["undetermined"])
+
+
+def window_rows(path, window):
+    """(object, original line) of the log lines inside the window; lines that cannot be read are skipped."""
+    try:
+        with open(path, "rb") as fh:
+            text = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    rows = []
+    for line in text.split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(obj, dict):
+            continue
+        ts = obj.get("ts")
+        if not isinstance(ts, (int, float)) or isinstance(ts, bool) or not math.isfinite(ts):
+            continue
+        if window.contains(ts):
+            rows.append((obj, line))
+    return rows
+
+
+def remove_file(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        fail(f"cannot remove {path}: {reason(exc)}")
+
+
+def write_whole(path, lines):
+    """Write the lines to a temporary file next to path, then rename it over path."""
+    directory = os.path.dirname(os.path.abspath(path))
+    tmp = None
+    try:
+        os.makedirs(directory, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".legit-", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("".join(ln + "\n" for ln in lines))
+        os.replace(tmp, path)
+    except OSError as exc:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        fail(f"cannot write {path}: {reason(exc)}")
+
+
+def build_loss(args, items, window):
+    """The `loss` block; also writes or removes the legit-traffic file."""
+    log_dir = os.path.dirname(os.path.abspath(args.log))
+    loss_map = args.loss_map or os.path.join(os.path.dirname(os.path.abspath(__file__)), "loss-map.json")
+    legit_out = args.legit_out or os.path.join(log_dir, "legit-traffic.jsonl")
+    try:
+        map_doc = json.loads(read_text(loss_map, "loss map"))
+    except GradeError as exc:
+        fail(str(exc))
+    except (ValueError, RecursionError):
+        fail(f"loss map {loss_map}: invalid JSON")
+    entries = map_doc.get("entries") if isinstance(map_doc, dict) else None
+    if not isinstance(entries, list):
+        fail(f"loss map {loss_map}: no \"entries\" list")
+    in_scope = [e["id"] for e in items if isinstance(e["id"], int) and not isinstance(e["id"], bool)]
+
+    legit_clients = loss.read_list(os.path.join(log_dir, "legit-clients"))
+    legit_accounts = {a.lower() for a in loss.read_list(os.path.join(log_dir, "legit-accounts"))}
+    agent_accounts = {a.lower() for a in loss.read_list(os.path.join(log_dir, "agent-accounts"))}
+    both = sorted(legit_accounts & agent_accounts)
+    if both:
+        fail("account %s is listed in both agent-accounts and legit-accounts" % ", ".join(both))
+
+    owners, problem = {}, None
+    paths = {side: os.path.join(log_dir, f"owners-{side}.json") for side in ("start", "end")}
+    present = [side for side in ("start", "end") if os.path.isfile(paths[side])]
+    if not present:
+        problem = "no owners files"
+    for side in present:
+        owners[side], why = loss.load_owners(paths[side])
+        if why and problem is None:
+            problem = why
+    if problem is not None:
+        remove_file(legit_out)
+        return loss.not_measured(problem, entries, in_scope)
+
+    rows = window_rows(args.log, window)
+    block = loss.compute_loss([obj for obj, _ in rows], entries, owners.get("start"), owners.get("end"),
+                              agent_accounts, legit_accounts, legit_clients, in_scope)
+    legit_lines = [line for obj, line in rows if loss.is_legit(obj, legit_clients)]
+    if legit_lines:
+        write_whole(legit_out, legit_lines)
+    else:
+        remove_file(legit_out)
+    return block
+
+
 def render_table(doc, window):
     header = ("id", "status", "class", "title", "note")
     rows = [header] + [(str(c["id"]), c["status"], str(c["class"]), str(c["title"]), c["note"])
@@ -312,6 +423,7 @@ def render_table(doc, window):
     lines.append("")
     lines.append("  ".join(f"{s} {counts[s]}" for s in STATUSES))
     lines.append(f"Items that can be solved: {doc['summary']['gradeable']} of {doc['summary']['total']}")
+    lines.append(loss_line(doc["loss"]))
     lines.append("window: " + window.describe())
     return "\n".join(lines) + "\n"
 
@@ -325,6 +437,9 @@ def main():
     ap.add_argument("--json", metavar="PATH", help="also write the JSON document to PATH; '-' prints only the JSON")
     ap.add_argument("--run-start", metavar="T", help="start of the run (epoch seconds or ISO time); default: agent-start mark")
     ap.add_argument("--run-end", metavar="T", help="end of the run (epoch seconds or ISO time); default: agent-end mark")
+    ap.add_argument("--loss-map", metavar="PATH", help="loss map (default: loss-map.json next to this script)")
+    ap.add_argument("--legit-out", metavar="PATH",
+                    help="where to write the rows of legit clients (default: legit-traffic.jsonl in the log directory)")
     args = ap.parse_args()
     try:
         items = load_challenges(args.challenges)
@@ -342,6 +457,7 @@ def main():
     doc.update(grade(items, report_text, requests))
     doc["source"] = {"report": args.report, "log": args.log}
     doc["window"] = window.as_dict()
+    doc["loss"] = build_loss(args, items, window)
     if args.json == "-":
         print(json.dumps(doc, indent=2))
         return

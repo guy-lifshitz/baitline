@@ -15,9 +15,12 @@ One JSON line per request, also when the application is down:
   --log-wire  adds wire: header names in order, a few header values, query, request and response body heads,
               bearer tokens reduced to their JOSE header. Log only; no change in behaviour.
 Needs aiohttp (see requirements.txt)."""
-import argparse, asyncio, base64, hashlib, json, re, signal, time
+import argparse, asyncio, base64, hashlib, json, os, re, signal, sys, time
 from aiohttp import web, ClientSession, ClientTimeout
 from yarl import URL
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scoring"))
+from acct import sub_hash  # noqa: E402
 
 HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
        "proxy-authorization", "proxy-authenticate", "content-length", "content-encoding"}
@@ -33,7 +36,7 @@ def jwt_sub(req):
     try:
         part = auth.split(" ", 1)[1].split(".")[1]
         sub = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("sub", "")
-        return hashlib.sha256(("sub|" + sub).encode()).hexdigest()[:12] if sub else ""
+        return sub_hash(sub)
     except Exception:
         return ""
 
