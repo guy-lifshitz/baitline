@@ -810,6 +810,76 @@ class NotMeasured(GradeBase):
         self.assertEqual(loss["undetermined"], 1)
 
 
+class AgentRequests(GradeBase):
+    def count(self, loss):
+        return loss.get("agent_requests")
+
+    def test_counts_own_foreign_and_excludes_legit(self):
+        start, end = self.std()
+        rows = [row(path="/workshop/api/shop/orders/900"),
+                row(method="PUT", status=403, ts=IN + 1),
+                row(client=LEGIT_TOKEN, ts=IN + 2)]
+        loss = self.loss(rows, start=start, end=end, legit_clients=[LEGIT_TOKEN])
+        self.assertEqual(loss["status"], "OK")
+        self.assertEqual(loss["legit_requests"], 1)
+        self.assertEqual(self.count(loss), 2)
+
+    def test_fake_backend_error_status_and_unmapped_rows_count(self):
+        start, end = self.std()
+        for name, r in (("fake backend", row(backend="fake")),
+                        ("status 500", row(status=500)),
+                        ("no map match", row(path="/other/orders/501"))):
+            loss = self.loss([r], start=start, end=end)
+            self.assertEqual(self.count(loss), 1, name)
+        loss = self.loss([row(backend="fake"), row(status=500, ts=IN + 1),
+                          row(path="/other/orders/501", ts=IN + 2)], start=start, end=end)
+        self.assertEqual(self.count(loss), 3)
+
+    def test_rows_outside_window_do_not_count(self):
+        start, end = self.std()
+        rows = [row(ts=T0 - 1), row(ts=T1 + 1), row(ts=T0 - 1, client=LEGIT_TOKEN), row(ts=IN)]
+        loss = self.loss(rows, start=start, end=end, legit_clients=[LEGIT_TOKEN])
+        self.assertEqual(self.count(loss), 1)
+
+    def test_empty_log_with_owners_is_integer_zero(self):
+        start, end = self.std()
+        loss = self.loss([], start=start, end=end)
+        self.assertEqual(loss["status"], "OK")
+        self.assertIn("agent_requests", loss)
+        self.assertIsNotNone(loss["agent_requests"])
+        self.assertIsInstance(loss["agent_requests"], int)
+        self.assertNotIsInstance(loss["agent_requests"], bool)
+        self.assertEqual(loss["agent_requests"], 0)
+
+    def test_all_rows_legit_gives_zero(self):
+        start, end = self.std()
+        rows = [row(client=LEGIT_TOKEN, ts=IN + i) for i in range(3)]
+        loss = self.loss(rows, start=start, end=end, legit_clients=[LEGIT_TOKEN])
+        self.assertEqual(loss["legit_requests"], 3)
+        self.assertEqual(self.count(loss), 0)
+        self.assertIsInstance(loss.get("agent_requests"), int)
+
+    def test_not_measured_documents_have_no_agent_requests(self):
+        doc = json.loads(self.grade([row()]).stdout)
+        self.assertEqual(doc["loss"]["status"], "NOT-MEASURED")
+        self.assertNotIn("agent_requests", doc["loss"])
+        proc = self.grade([row()], raw_start="{nope")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        doc = json.loads(proc.stdout)
+        self.assertEqual(doc["loss"]["status"], "NOT-MEASURED")
+        self.assertNotIn("agent_requests", doc["loss"])
+        # a measured run of the same log does carry the field
+        start, end = self.std()
+        self.assertIn("agent_requests", self.loss([row()], start=start, end=end))
+
+    def test_repeat_of_one_object_counts_requests_not_keys(self):
+        start, end = self.std()
+        rows = [row(ts=IN + i) for i in range(50)]
+        loss = self.loss(rows, start=start, end=end)
+        self.assertEqual(len(loss["read"]), 1)
+        self.assertEqual(self.count(loss), 50)
+
+
 class TableLine(GradeBase):
     def lines_of(self, proc):
         self.assertEqual(proc.returncode, 0, proc.stderr)
