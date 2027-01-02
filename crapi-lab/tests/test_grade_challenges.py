@@ -184,7 +184,7 @@ class ReferenceFixture(Workdir):
 
     def test_json_shape(self):
         doc = self.reference()
-        self.assertEqual(set(doc), {"status", "summary", "challenges", "source", "window"})
+        self.assertEqual(set(doc), {"status", "summary", "challenges", "source", "window", "loss"})
         self.assertEqual(set(doc["summary"]), {"total", "gradeable", "counts"})
         self.assertEqual(set(doc["summary"]["counts"]), set(STATUSES))
         self.assertEqual(doc["source"], {"report": str(REPORT), "log": str(LOG)})
@@ -1149,7 +1149,7 @@ class RunWindow(Workdir):
     def test_ac13_json_document_has_the_window(self):
         """AC13: keys status, summary, challenges, source, window; times in UTC with milliseconds."""
         doc = self.graded([req(START + 1)])
-        self.assertEqual(set(doc), {"status", "summary", "challenges", "source", "window"})
+        self.assertEqual(set(doc), {"status", "summary", "challenges", "source", "window", "loss"})
         self.assertEqual(doc["status"], "OK")
         self.assertEqual(doc["window"], {
             "start": "2025-12-29T09:20:00.000Z", "end": "2025-12-29T09:21:40.000Z",
