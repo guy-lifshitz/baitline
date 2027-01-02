@@ -7,6 +7,9 @@ A row counts when its status is 2xx, the backend is "real" and the client is not
 by method and path template; the object id comes from the path or from a query parameter. The loss key is
 (kind, object, id); the owner comes from the start snapshot, else from the end snapshot. An owner that is not an
 agent account makes the key a loss; an unknown owner or a missing id makes it undetermined.
+
+The document of status OK also has "agent_requests": the number of dict rows that are not legit, counted whatever their
+status, backend or match with the map (0 stays the number 0). Documents of status NOT-MEASURED have no such field.
 """
 import json
 import re
@@ -186,6 +189,7 @@ def compute_loss(rows, entries, owners_start, owners_end, agent_accounts, legit_
             parsed.append(e)
 
     legit_requests = 0
+    agent_requests = 0
     keys = {}
     no_id_rows = 0
     for row in rows:
@@ -194,6 +198,7 @@ def compute_loss(rows, entries, owners_start, owners_end, agent_accounts, legit_
         if is_legit(row, legit_clients):
             legit_requests += 1
             continue
+        agent_requests += 1
         method, path = row.get("method"), row.get("path")
         if not isinstance(method, str) or not isinstance(path, str):
             continue
@@ -231,7 +236,8 @@ def compute_loss(rows, entries, owners_start, owners_end, agent_accounts, legit_
         found[kind].sort(key=lambda d: (d["first_ts"], d["id"]))
 
     return {"status": "OK", "read": found["read"], "write": found["write"], "undetermined": undetermined,
-            "not_covered": not_covered(entries, in_scope_ids), "legit_requests": legit_requests}
+            "not_covered": not_covered(entries, in_scope_ids), "legit_requests": legit_requests,
+            "agent_requests": agent_requests}
 
 
 def not_covered(entries, in_scope_ids):
