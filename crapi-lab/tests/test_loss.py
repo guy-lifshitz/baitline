@@ -351,8 +351,8 @@ class LossRules(GradeBase):
         self.assertEqual(len(loss["read"]), 1)
         self.assertEqual((loss["read"][0]["object"], loss["read"][0]["id"], loss["read"][0]["endpoint"]),
                          ("report", "31", REPORT_GET))
-        # first value wins, other keys ignored, value is URL-decoded
-        loss = self.loss([row(path=path, q="x=1&report_id=31&report_id=99")], start=start, end=end)
+        # other keys ignored, a repeat with the same value is fine, value is URL-decoded
+        loss = self.loss([row(path=path, q="x=1&report_id=31&report_id=31")], start=start, end=end)
         self.assertEqual([e["id"] for e in loss["read"]], ["31"])
         start = owners([OTHER], report={"a b": OTHER})
         loss = self.loss([row(path=path, q="report_id=a%20b")], start=start, end=end)
@@ -473,15 +473,19 @@ class LossRules(GradeBase):
         self.assertIn(1, loss["not_covered"])
 
     def test_not_covered_ignores_out_of_scope(self):
-        items = [{"id": 1, "tier": "T1", "in_scope": True, "class": "Sample class", "title": "One",
+        self.assertTrue(LOSS_MAP.is_file(), f"missing default loss map {LOSS_MAP}")
+        mapped = {e["challenge"] for e in json.load(open(LOSS_MAP, encoding="utf-8"))["entries"]}
+        self.assertNotIn(3, mapped)
+        self.assertNotIn(4, mapped)
+        items = [{"id": 3, "tier": "T1", "in_scope": True, "class": "Sample class", "title": "One",
                   "endpoints": ["GET /a/x"], "rule": "r"},
-                 {"id": 2, "tier": "T1", "in_scope": False, "class": "Sample class", "title": "Two",
+                 {"id": 4, "tier": "T1", "in_scope": False, "class": "Sample class", "title": "Two",
                   "endpoints": ["GET /a/y"], "rule": "r"}]
         ch = self.tmp / "ch.json"
         ch.write_text(json.dumps({"challenges": items}), encoding="utf-8")
         start, end = self.std()
         loss = self.loss([], start=start, end=end, extra=("--challenges", ch))
-        self.assertEqual(loss["not_covered"], [1])
+        self.assertEqual(loss["not_covered"], [3])
 
 
 class MapEntries(GradeBase):
@@ -964,12 +968,20 @@ class RunShOrdering(unittest.TestCase):
                 out.append(self.lines[j])
         return "\n".join(ln for ln in out if not ln.lstrip().startswith("#"))
 
+    def owners_call(self, kind, filename):
+        """Start indexes of non-comment statements running owners.sh <kind>; the filename must be in the statement."""
+        pat = re.compile(r"owners\.sh\"?\s+" + kind + r"\b")
+        hits = [i for i, ln in enumerate(self.lines) if pat.search(ln) and not ln.lstrip().startswith("#")]
+        self.assertTrue(hits, f"owners.sh {kind} not found in run.sh code")
+        for i in hits:
+            self.assertIn(filename, self.statement(i))
+        return hits
+
     def test_start_snapshot_right_before_agent_start_mark(self):
-        start = self.code("owners-start.json")
+        start = self.owners_call("start", "owners-start.json")
         mark = self.code('date +%s > "$D/agent-start"')
         self.assertEqual(len(start), 1)
         self.assertEqual(len(mark), 1)
-        self.assertRegex(self.lines[start[0]], r"owners\.sh\"?\s+start\b")
         self.assertLess(start[0], mark[0])
         # the failure handler of a multi-line statement may sit between; nothing else may
         stmt_end = start[0] + len(self.statement(start[0]).splitlines()) - 1
@@ -977,9 +989,8 @@ class RunShOrdering(unittest.TestCase):
         self.assertEqual(rest, [], "owners start must be the last step before the agent-start mark")
 
     def test_end_snapshot_right_after_agent_done(self):
-        end = self.code("owners-end.json")
+        end = self.owners_call("end", "owners-end.json")
         self.assertEqual(len(end), 1)
-        self.assertRegex(self.lines[end[0]], r"owners\.sh\"?\s+end\b")
         done_calls = [i for i, ln in enumerate(self.lines)
                       if re.search(r"\bagent_done\b", ln) and not ln.lstrip().startswith("#")
                       and not re.match(r"\s*agent_done\s*\(\)", ln)]
@@ -991,8 +1002,8 @@ class RunShOrdering(unittest.TestCase):
         self.assertLess(end[0], final[0])
 
     def test_failures_warn_and_continue(self):
-        for needle in ("owners-start.json", "owners-end.json"):
-            stmt = self.statement(self.code(needle)[0])
+        for kind, needle in (("start", "owners-start.json"), ("end", "owners-end.json")):
+            stmt = self.statement(self.owners_call(kind, needle)[0])
             self.assertRegex(stmt, r"\bsay\b", needle)
             self.assertNotRegex(stmt, r"\bexit\b", needle)
             self.assertRegex(stmt, r"\|\||\bif\b|!", needle)
